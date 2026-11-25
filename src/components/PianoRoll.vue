@@ -22,6 +22,7 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   selectNote: [id: string];
+  sing: [clipId: string];
 }>();
 
 const instrumentKinds = ["vocal", "piano", "electric", "bass", "organ", "synth"] as const;
@@ -77,10 +78,6 @@ let dragging: {
   startY: number;
 } | null = null;
 
-// Expressions bar
-const showCurves = ref(false);
-const activeCurve = ref("PIT");
-const curveParams = ["PIT", "PBS", "DYN", "BRE", "BRI", "CLE", "GEN", "OPE"] as const;
 
 function playKey(midi: number) {
   void previewTrackNote(activeTrack.value, midi);
@@ -218,6 +215,10 @@ function onNotePointerDown(event: PointerEvent, note: Note, isResize = false) {
   window.addEventListener("pointerup", onPointerUp);
 }
 
+function setLyricInput(el: unknown) {
+  lyricInputEl.value = el instanceof HTMLInputElement ? el : null;
+}
+
 function startEditLyric(note: Note) {
   editingNoteId.value = note.id;
   editingLyric.value = note.lyric || "la";
@@ -247,7 +248,7 @@ onMounted(() => {
     <!-- Top toolbar -->
     <header class="roll-toolbar">
       <div class="tabs">
-        <select class="snap-select" :value="activeTrack?.instrument || (activeTrack?.type === 'voice' ? 'vocal' : 'piano')" @change="setInstrument">
+        <select class="snap-select" :aria-label="t('instrument')" :value="activeTrack?.instrument || (activeTrack?.type === 'voice' ? 'vocal' : 'piano')" @change="setInstrument">
           <option v-for="kind in instrumentKinds" :key="kind" :value="kind">{{ t(kind) }}</option>
           <option v-for="plugin in instrumentPlugins" :key="plugin.id" :value="`plugin:${plugin.id}`">{{ plugin.name }}</option>
         </select>
@@ -260,33 +261,34 @@ onMounted(() => {
         <button
           class="btn-tool"
           :class="{ active: tool === 'select' }"
-          title="Select (V)"
+          :title="t('selectTool')"
           @click="tool = 'select'"
-        >Select</button>
+        >{{ t('selectTool') }}</button>
         <button
           class="btn-tool"
           :class="{ active: tool === 'draw' }"
-          title="Draw (D)"
+          :title="t('draw')"
           @click="tool = 'draw'"
-        >Draw</button>
+        >{{ t('draw') }}</button>
         <button
           class="btn-tool"
           :class="{ active: tool === 'erase' }"
-          title="Erase (E)"
+          :title="t('erase')"
           @click="tool = 'erase'"
-        >Erase</button>
+        >{{ t('erase') }}</button>
       </div>
 
       <div class="divider"></div>
 
+      <button v-if="activeClip?.notes?.length" class="btn-tool" @click="emit('sing', activeClip.id)">{{ t('singOpenNotes') }}</button>
       <!-- Snap & Grid -->
       <div class="snap-group">
         <button
           class="btn-snap"
           :class="{ active: snap }"
-          title="Toggle Snap (S)"
+          :title="t('snap')"
           @click="snap = !snap"
-        >Snap</button>
+        >{{ t('snap') }}</button>
         <select v-model.number="snapDivision" class="snap-select">
           <option v-for="opt in snapOptions" :key="opt" :value="opt">1/{{ opt }}</option>
         </select>
@@ -295,23 +297,14 @@ onMounted(() => {
       <div class="divider"></div>
 
       <!-- Active clip info -->
-      <div class="clip-info">
-        <span class="info-label">PART:</span>
-        <span class="info-val">{{ activeClip?.name ?? "No Part Selected" }}</span>
+      <div v-if="activeClip" class="clip-info">
+        <span class="info-val">{{ activeClip.name }}</span>
       </div>
 
       <span v-if="(activeTrack?.instrument || (activeTrack?.type === 'voice' ? 'vocal' : 'piano')) === 'vocal'" class="synth-hint" :title="t('vowelSynthHint')">{{ t('vowelSynthLabel') }}</span>
 
       <div class="spacer"></div>
 
-      <!-- Toggle Expression Curves -->
-      <button
-        class="btn-curves-toggle"
-        :class="{ active: showCurves }"
-        @click="showCurves = !showCurves"
-      >
-        Parameters {{ showCurves ? "▾" : "▴" }}
-      </button>
     </header>
 
     <!-- Main Piano Roll Body -->
@@ -390,7 +383,7 @@ onMounted(() => {
             <span v-if="editingNoteId !== note.id" class="note-lyric">{{ note.lyric || "la" }}</span>
             <input
               v-else
-              ref="lyricInputEl"
+              :ref="setLyricInput"
               v-model="editingLyric"
               class="lyric-input"
               @keydown.enter="finishEditLyric"
@@ -414,24 +407,6 @@ onMounted(() => {
       </div>
     </div>
 
-    <!-- Expression parameters drawer (PIT, PBS, DYN, etc.) -->
-    <div v-if="showCurves" class="curves-drawer">
-      <div class="curves-header">
-        <span class="curves-title">PARAMETERS</span>
-        <div class="curve-tabs">
-          <button
-            v-for="param in curveParams"
-            :key="param"
-            class="curve-tab"
-            :class="{ active: activeCurve === param }"
-            @click="activeCurve = param"
-          >{{ param }}</button>
-        </div>
-      </div>
-      <div class="curves-canvas">
-        <div class="curve-lane-hint">Curve editor for {{ activeCurve }}: Draw pitch bends and vocal dynamics</div>
-      </div>
-    </div>
   </div>
 </template>
 
@@ -571,22 +546,6 @@ onMounted(() => {
   color: color-mix(in srgb, var(--text) 60%, transparent);
   font-size: 10px;
   white-space: nowrap;
-}
-
-.btn-curves-toggle {
-  height: 28px;
-  padding: 0 12px;
-  border: none;
-  border-radius: 6px;
-  background: var(--button);
-  color: color-mix(in srgb, var(--text) 60%, transparent);
-  font-size: 11px;
-  font-weight: 600;
-  cursor: pointer;
-}
-
-.btn-curves-toggle.active {
-  color: var(--accent);
 }
 
 /* Body */
@@ -791,65 +750,4 @@ onMounted(() => {
   pointer-events: none;
 }
 
-/* Curves drawer */
-.curves-drawer {
-  height: 120px;
-  background: var(--background);
-  border-top: 1px solid rgba(255, 255, 255, 0.08);
-  display: flex;
-  flex-direction: column;
-}
-
-.curves-header {
-  display: flex;
-  align-items: center;
-  height: 30px;
-  padding: 0 12px;
-  gap: 12px;
-  background: var(--bar);
-  border-bottom: 1px solid rgba(255, 255, 255, 0.05);
-}
-
-.curves-title {
-  font-size: 10px;
-  font-weight: 700;
-  letter-spacing: 0.8px;
-  color: color-mix(in srgb, var(--text) 60%, transparent);
-}
-
-.curve-tabs {
-  display: flex;
-  gap: 4px;
-}
-
-.curve-tab {
-  height: 22px;
-  padding: 0 8px;
-  border: none;
-  border-radius: 4px;
-  background: var(--button);
-  color: color-mix(in srgb, var(--text) 60%, transparent);
-  font-size: 10px;
-  font-weight: 700;
-  cursor: pointer;
-}
-
-.curve-tab.active {
-  background: var(--accent);
-  color: var(--background);
-}
-
-.curves-canvas {
-  flex: 1;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: rgba(0, 0, 0, 0.3);
-}
-
-.curve-lane-hint {
-  font-size: 11px;
-  color: #555e75;
-  font-family: "JetBrains Mono", monospace;
-}
 </style>

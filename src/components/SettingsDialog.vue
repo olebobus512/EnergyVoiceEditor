@@ -49,7 +49,7 @@ async function save() {
   try {
     // Start from the latest settings so workspace and recent projects changed while the dialog was open survive.
     const latest = cloneSettings(settings);
-    await persistSettings({ ...latest, language: draft.language, theme: cloneSettings(draft).theme });
+    await persistSettings({ ...latest, workspace: { ...latest.workspace, pianoRoll: draft.workspace.pianoRoll, terminal: draft.workspace.terminal }, language: draft.language, theme: cloneSettings(draft).theme });
     emit("saved");
   } catch (e) {
     error.value = t("saveFailed", String(e));
@@ -77,6 +77,7 @@ function inputValue(event: Event): string {
               v-for="locale in LOCALES"
               :key="locale.code"
               class="btn"
+              :aria-pressed="draft.language === locale.code"
               :class="{ active: draft.language === locale.code }"
               @click="draft.language = locale.code"
             >{{ locale.label }}</button>
@@ -99,7 +100,14 @@ function inputValue(event: Event): string {
         </section>
 
         <section>
-          <h3>{{ t("colors") }}</h3>
+          <h3>{{ t("panels") }}</h3>
+          <div class="row">
+            <label><input type="checkbox" v-model="draft.workspace.pianoRoll" /> {{ t("showPianoRoll") }}</label>
+            <label><input type="checkbox" v-model="draft.workspace.terminal" /> {{ t("showTerminal") }}</label>
+          </div>
+        </section>
+        <details>
+          <summary>{{ t("manualColors") }}</summary>
           <div class="grid">
             <label v-for="key in COLOR_KEYS" :key="key" class="color-item">
               <input
@@ -111,7 +119,7 @@ function inputValue(event: Event): string {
               <code>{{ draft.theme.colors[key] }}</code>
             </label>
           </div>
-        </section>
+        </details>
 
         <p v-if="error" class="error">{{ error }}</p>
       </div>
@@ -138,8 +146,8 @@ function inputValue(event: Event): string {
 }
 
 .dialog {
-  width: 820px;
-  max-height: 880px;
+  width: min(620px, 92vw);
+  max-height: 86vh;
   display: flex;
   flex-direction: column;
   background: var(--panel);
@@ -186,6 +194,7 @@ h3 {
   margin-right: 4px;
 }
 
+summary { cursor:pointer; padding:8px 0; }
 .grid {
   display: grid;
   grid-template-columns: repeat(2, 1fr);

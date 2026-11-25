@@ -2,6 +2,7 @@ mod voice_catalog;
 mod extensions;
 mod pty;
 mod audio;
+mod effects;
 mod commands;
 mod evbank;
 mod project_io;
@@ -9,6 +10,8 @@ mod settings;
 mod shell;
 mod voicebank_commands;
 mod worker;
+mod vocal;
+mod singing;
 
 use commands::WorkerState;
 use shell::ShellState;
@@ -20,11 +23,17 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .manage(WorkerState::default())
+        .manage(singing::SingingState::default())
         .manage(ShellState::default())
         .manage(pty::PtyState::default())
         .manage(voice_catalog::DownloadState::default())
         .invoke_handler(tauri::generate_handler![
             commands::list_voices,
+            singing::singing_status,
+            singing::singing_configure,
+            singing::singing_install,
+            singing::singing_render,
+            singing::singing_cancel,
             commands::get_voices_dir,
             commands::exit_app,
             voicebank_commands::evbank_list,
@@ -37,12 +46,15 @@ pub fn run() {
             voicebank_commands::evbank_preview,
             commands::synthesize,
             commands::read_audio,
+            commands::read_mix_preview,
             commands::preview_note,
             commands::export_audio,
             commands::get_settings,
             commands::save_settings,
             commands::import_audio,
+            commands::audio_waveform,
             commands::render_mix,
+            commands::fx_eq_response,
             commands::get_app_info,
             project_io::save_project_file,
             project_io::open_project_file,
@@ -64,6 +76,7 @@ pub fn run() {
 
     app.run(|app_handle, event| {
         if let RunEvent::Exit = event {
+            singing::shutdown(&app_handle.state::<singing::SingingState>());
             pty::shutdown(&app_handle.state::<pty::PtyState>());
             commands::shutdown_worker(&app_handle.state::<WorkerState>());
             shell::shutdown_shell(&app_handle.state::<ShellState>());

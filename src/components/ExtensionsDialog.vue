@@ -4,7 +4,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { open } from "@tauri-apps/plugin-dialog";
 import { t } from "../i18n";
 import { instrumentPlugins, refreshInstruments } from "../extensions";
-import { doc, mutate, newId, selectedTrackObject, type Note } from "../project";
+import { doc, insertClip, mutate, newId, selectedTrackObject, type Note } from "../project";
 const emit = defineEmits<{ close: [] }>();
 const busy = ref(false);
 const message = ref("");
@@ -53,7 +53,7 @@ function apply() {
     const scale = (doc.project.tempo ?? 120) / tempo;
     const notes = preset.notes.map(note => ({ ...note, id: newId(), start: note.start * scale, duration: note.duration * scale }));
     const clip = { id: newId(), name: preset.name, start: doc.playhead, duration: Math.max(...notes.map(note => note.start + note.duration)) * 60 / (doc.project.tempo ?? 120), path: "", notes };
-    track.clips.push(clip);
+    insertClip(track, clip);
     doc.selectedTrack = track.id; doc.activeClipId = clip.id; doc.selectedClips = [clip.id];
   });
   result.value = null; message.value = t("extApplied");

@@ -41,7 +41,7 @@ export interface Settings {
 export const DEFAULT_WORKSPACE: Workspace = {
   trackPanel: true,
   pianoRoll: true,
-  terminal: true,
+  terminal: false,
   pxPerSec: 60,
   trackPanelWidth: 300,
   bottomHeight: 420,

@@ -1,5 +1,6 @@
 import { reactive } from "vue";
 import { isHexColor, pickDefaultColor, TRACK_PALETTE } from "./trackColors";
+import { emptyChain, newEffect, parseEffectPresets, parseEffects, type EffectChain, type EffectPreset } from "./effects";
 
 export type TrackType = "voice" | "audio" | "instrument" | "midi";
 
@@ -31,6 +32,7 @@ export interface Clip {
 export type TrackHeight = "compact" | "normal" | "large";
 
 export interface Track {
+  effects?: EffectChain;
   id: string;
   type: TrackType;
   name: string;
@@ -53,6 +55,8 @@ export interface Project {
   tempo?: number;
   timeSignature?: [number, number];
   tracks: Track[];
+  masterEffects?: EffectChain;
+  effectPresets?: EffectPreset[];
 }
 
 const MAX_HISTORY = 100;
@@ -196,15 +200,15 @@ export function selectedTrackObject(): Track | undefined {
 }
 
 export function timelineEnd(): number {
-  return allClips().reduce((end, clip) => Math.max(end, clip.start + clip.duration), 0);
+  return allClips().reduce((end, clip) => Math.max(end, clip.start + clipDuration(clip)), 0);
 }
 
 export function trackEnd(track: Track): number {
-  return track.clips.reduce((end, clip) => Math.max(end, clip.start + clip.duration), 0);
+  return track.clips.reduce((end, clip) => Math.max(end, clip.start + clipDuration(clip)), 0);
 }
 
 /** Plain copy of reactive state. structuredClone cannot clone Vue proxies. */
-function plain<T>(value: T): T {
+export function plain<T>(value: T): T {
   return JSON.parse(JSON.stringify(value));
 }
 
@@ -298,6 +302,9 @@ export function duplicateTrack(id: string) {
     name: `${source.name} copy`,
     clips: source.clips.map((clip) => ({ ...plain(clip), id: newId() })),
   };
+  if (copy.effects?.version === 1) {
+    for (const effect of copy.effects.chain) effect.id = newId();
+  }
   mutate(() => doc.project.tracks.splice(index + 1, 0, copy));
   doc.selectedTrack = copy.id;
 }
@@ -323,10 +330,93 @@ export function moveTrackTo(id: string, index: number) {
   });
 }
 
+export function clipDuration(clip: Pick<Clip, "duration" | "notes">): number {
+  const secondsPerBeat = 60 / (doc.project.tempo || 120);
+  return (clip.notes ?? []).reduce(
+    (end, note) => Math.max(end, (note.start + note.duration) * secondsPerBeat), clip.duration,
+  );
+}
+
+/** Fit a moving group without changing the spacing between its clips. */
+export function fitClipOffset(
+  pairs: { start: number; duration: number; occupied: readonly Clip[] }[],
+  desired: number,
+  minimum: number,
+  magnet = 0,
+  forward = false,
+): number {
+  const epsilon = 1e-8;
+  const ranges = pairs.flatMap(({ start, duration, occupied }) =>
+    occupied.map(clip => ({
+      left: clip.start - start - duration,
+      right: clip.start + clipDuration(clip) - start,
+    })),
+  ).sort((a, b) => a.left - b.left);
+  const merged: typeof ranges = [];
+  for (const range of ranges) {
+    const last = merged[merged.length - 1];
+    if (last && range.left < last.right - epsilon) last.right = Math.max(last.right, range.right);
+    else merged.push(range);
+  }
+  const offset = Math.max(minimum, desired);
+  for (const { left, right } of merged) {
+    if (offset > left + epsilon && offset < right - epsilon) {
+      return !forward && left >= minimum && offset - left <= right - offset ? left : right;
+    }
+  }
+  let best = offset;
+  let distance = magnet;
+  for (const { left, right } of merged) {
+    for (const edge of [left, right]) {
+      if (edge >= minimum && Math.abs(edge - offset) < distance) {
+        best = edge;
+        distance = Math.abs(edge - offset);
+      }
+    }
+  }
+  return best;
+}
+
+/** Insert without cropping or moving clips already on the track. */
+export function insertClip(track: Track, clip: Clip) {
+  clip.start += fitClipOffset(
+    [{ start: clip.start, duration: clipDuration(clip), occupied: track.clips }],
+    0, -clip.start, 0, true,
+  );
+  track.clips.push(clip);
+}
+
+function moveFollowingClips(track: Track, from: number, end: number, except?: Clip) {
+  const following = track.clips.filter(clip => clip !== except && clip.start >= from)
+    .sort((a, b) => a.start - b.start);
+  for (const clip of following) {
+    if (clip.start < end - 1e-8) clip.start = end;
+    end = clip.start + clipDuration(clip);
+  }
+}
+
+export function setProjectTempo(tempo: number) {
+  if (tempo === doc.project.tempo) return;
+  mutate(() => {
+    const previous = doc.project.tempo || 120;
+    doc.project.tempo = tempo;
+    if (tempo < previous) {
+      for (const track of doc.project.tracks) moveFollowingClips(track, 0, 0);
+    }
+  });
+}
+
+function extendNoteClip(clip: Clip, duration: number) {
+  if (duration <= clip.duration) return;
+  clip.duration = duration;
+  const track = doc.project.tracks.find(track => track.clips.includes(clip));
+  if (track) moveFollowingClips(track, clip.start, clip.start + duration, clip);
+}
+
 export function addClip(trackId: string, clip: Omit<Clip, "id">) {
   mutate(() => {
     const track = doc.project.tracks.find((item) => item.id === trackId);
-    if (track) track.clips.push({ ...clip, id: newId() });
+    if (track) insertClip(track, { ...clip, id: newId() });
   });
 }
 
@@ -372,7 +462,7 @@ export function pasteClips(options: { time?: number; trackId?: string } = {}): n
     start: origin + (clip.start - first),
   }));
   mutate(() => {
-    target.clips.push(...created);
+    for (const clip of created.sort((a, b) => a.start - b.start)) insertClip(target, clip);
   });
   doc.selectedTrack = target.id;
   doc.selectedClips = created.map((clip) => clip.id);
@@ -388,8 +478,8 @@ export function duplicateSelectedClips() {
     for (const track of doc.project.tracks) {
       for (const clip of [...track.clips]) {
         if (!ids.has(clip.id)) continue;
-        const copy = { ...plain(clip), id: newId(), start: clip.start + clip.duration };
-        track.clips.push(copy);
+        const copy = { ...plain(clip), id: newId(), start: clip.start + clipDuration(clip) };
+        insertClip(track, copy);
         created.push(copy.id);
       }
     }
@@ -413,16 +503,27 @@ export function parseProject(text: string): Project {
   } catch {
     throw new Error("The file is not valid JSON");
   }
+  if (typeof value !== "object" || value === null) throw new Error("The file does not contain a project");
   const project = value as Partial<Project>;
   if (project.version !== 1) throw new Error(`Unsupported project version: ${String(project.version)}`);
   if (typeof project.name !== "string" || !Array.isArray(project.tracks)) {
     throw new Error("The project file is missing required fields");
   }
-  if (typeof project.tempo !== "number" || project.tempo <= 0) project.tempo = 120;
+  if (typeof project.tempo !== "number" || !Number.isFinite(project.tempo) || project.tempo < 1 || project.tempo > 1000) project.tempo = 120;
   if (!Array.isArray(project.timeSignature) || project.timeSignature.length !== 2) project.timeSignature = [4, 4];
+  if (project.masterEffects !== undefined) project.masterEffects = parseEffects(project.masterEffects);
+  if (project.effectPresets !== undefined) project.effectPresets = parseEffectPresets(project.effectPresets);
   for (const [index, track] of project.tracks.entries()) {
     if (!track || typeof track.id !== "string" || !Array.isArray(track.clips)) {
       throw new Error("The project contains an invalid track");
+    }
+    const stored = track as Track & { eq?: { version?: unknown; enabled?: unknown; frequency?: number; gainDb?: number } };
+    if (track.effects !== undefined) track.effects = parseEffects(track.effects);
+    if (!track.effects && stored.eq?.version === 1) {
+      const eq = newEffect("eq", { bell2_hz: stored.eq.frequency ?? 1000, bell2_db: stored.eq.gainDb ?? 0 });
+      eq.enabled = stored.eq.enabled !== false;
+      track.effects = { ...emptyChain(), chain: [eq] };
+      delete stored.eq;
     }
     track.muted = track.muted === true;
     track.solo = track.solo === true;
@@ -470,7 +571,7 @@ export function addNoteToActiveClip(note: Omit<Note, "id">): Note | null {
       notes: [],
     };
     mutate(() => {
-      track.clips.push(newClip);
+      insertClip(track, newClip);
       doc.activeClipId = newClip.id;
       doc.selectedClips = [newClip.id];
     });
@@ -482,9 +583,7 @@ export function addNoteToActiveClip(note: Omit<Note, "id">): Note | null {
     clip!.notes.push(created);
     // ensure clip duration spans at least past this note
     const endSec = (note.start + note.duration) * 60 / (doc.project.tempo || 120);
-    if (endSec > clip!.duration) {
-      clip!.duration = endSec;
-    }
+    extendNoteClip(clip!, endSec);
   });
   doc.selectedNote = created.id;
   return created;
@@ -498,9 +597,7 @@ export function updateNoteInActiveClip(noteId: string, updates: Partial<Note>) {
   mutate(() => {
     Object.assign(clip.notes![index], updates);
     const endSec = (clip.notes![index].start + clip.notes![index].duration) * 60 / (doc.project.tempo || 120);
-    if (endSec > clip.duration) {
-      clip.duration = endSec;
-    }
+    extendNoteClip(clip, endSec);
   });
 }
 

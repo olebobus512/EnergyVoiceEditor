@@ -35,7 +35,9 @@
       "icons/icon.ico"
     ],
     "resources": {
-      "../engines/python-runtime/": "python-runtime/"
+      "../engines/python-runtime/": "python-runtime/",
+      "../engines/singing/": "singing/",
+      "../tools/setup_singing.py": "tools/setup_singing.py"
     }
   }
 }

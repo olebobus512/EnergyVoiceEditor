@@ -1,0 +1,19 @@
+{
+  "models/qixuan/Qixuan_v2.7.0_DiffSinger_OpenUtau/0101_qixuan_muon1_acoustic.languages.json": "3266061fc2eec2796dca72ca49e9a88c66b932c57ab8ba19cbf17cd366c2f00c",
+  "models/qixuan/Qixuan_v2.7.0_DiffSinger_OpenUtau/0101_qixuan_muon1_acoustic.phonemes.json": "a2de0d2027f0f7eaf6566b0df02b1b1264c010b03fd3ac1ab09e9a0ed88b80e4",
+  "models/qixuan/Qixuan_v2.7.0_DiffSinger_OpenUtau/0101_qixuan_muon1_acoustic.qixuan.onnx": "86c21d6b3a2e60e653af3cd6aa117d68523ea3eefe471a790e85b662bdc9220b",
+  "models/qixuan/Qixuan_v2.7.0_DiffSinger_OpenUtau/dsconfig.yaml": "94dba50da20964c04224dc351dba16feceeada18a755981f90c3bac315951127",
+  "models/qixuan/Qixuan_v2.7.0_DiffSinger_OpenUtau/dsdur/0102_qixuan_newdict_dur.languages.json": "3266061fc2eec2796dca72ca49e9a88c66b932c57ab8ba19cbf17cd366c2f00c",
+  "models/qixuan/Qixuan_v2.7.0_DiffSinger_OpenUtau/dsdur/0102_qixuan_newdict_dur.phonemes.json": "0fd294a2d994ddd4b02dae705ba6b2f03501f44a51645b2827a6f91f21c44902",
+  "models/qixuan/Qixuan_v2.7.0_DiffSinger_OpenUtau/dsdur/0102_qixuan_newdict_dur.qixuan.dur.onnx": "4666ffc57d9405da18c4cb504a9c3470a6baceeefa896836e9b6f6a998ff5478",
+  "models/qixuan/Qixuan_v2.7.0_DiffSinger_OpenUtau/dsdur/0102_qixuan_newdict_dur.qixuan.linguistic.onnx": "c58f4af2eab551eab6448bbdd9fe0300543c197000c856ab831e6dadf81aa953",
+  "models/qixuan/Qixuan_v2.7.0_DiffSinger_OpenUtau/dsdur/dsconfig.yaml": "29621ac6e7c3f00786ae1c60a4f37e247a5f057760ad8d652e9ef6f93cee49dc",
+  "models/qixuan/Qixuan_v2.7.0_DiffSinger_OpenUtau/dsdur/dsdict-en.yaml": "e30e38a7795dadc8ec81153a237feba65b2204c9d5294119b4f21219bcaf2850",
+  "models/qixuan/Qixuan_v2.7.0_DiffSinger_OpenUtau/dsvariance/0102_qixuan_muon1_multivar.languages.json": "3266061fc2eec2796dca72ca49e9a88c66b932c57ab8ba19cbf17cd366c2f00c",
+  "models/qixuan/Qixuan_v2.7.0_DiffSinger_OpenUtau/dsvariance/0102_qixuan_muon1_multivar.phonemes.json": "946f7188705017660319a377e8c3c65a8d4db5aea2669b502d615aa289d57d28",
+  "models/qixuan/Qixuan_v2.7.0_DiffSinger_OpenUtau/dsvariance/0102_qixuan_muon1_multivar.qixuan.linguistic.onnx": "d6e28df87dbcede6cea1fd4ce45a6e54e030cd7e0c0795e99500408ee0935686",
+  "models/qixuan/Qixuan_v2.7.0_DiffSinger_OpenUtau/dsvariance/0102_qixuan_muon1_multivar.qixuan.variance.onnx": "535a36e3b443bdc0b2531620024f1bb9fc9a26b5ec2f1bd310da340259b74c0f",
+  "models/qixuan/Qixuan_v2.7.0_DiffSinger_OpenUtau/dsvariance/dsconfig.yaml": "6bd91504b3aed842e710a8873fead47c16ba41a1ee3744a1d4f5a3a725f30973",
+  "models/vocoder/pc_nsf_hifigan_44.1k_hop512_128bin_2025.02.onnx": "b297c0c790dbcfe6b2123d87cc20bf8718969f91ffa3170a198c8fb53686155d",
+  "models/vocoder/vocoder.yaml": "860070499fe420bf2da9657ad7164eaedf31e7d7432f4ea0fc4eb1cea5ee5e08"
+}

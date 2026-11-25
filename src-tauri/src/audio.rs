@@ -1,3 +1,5 @@
+use crate::effects::{Chain, EffectMeter, Frame, Processor};
+use serde::Serialize;
 use std::f32::consts::FRAC_PI_4;
 use std::path::Path;
 
@@ -10,6 +12,24 @@ pub struct Audio {
 }
 
 impl Audio {
+    /// Smooth WAV boundaries without moving the clip or changing its duration.
+    pub fn soften_edges(&mut self) {
+        let channels = usize::from(self.channels.max(1));
+        let frames = self.samples.len() / channels;
+        let ramp = (self.sample_rate as usize / 200).min(frames / 4);
+        if ramp < 2 {
+            return;
+        }
+        for i in 0..ramp {
+            let phase = i as f32 / (ramp - 1) as f32;
+            let gain = (phase * std::f32::consts::FRAC_PI_2).sin().powi(2);
+            for channel in 0..channels {
+                self.samples[i * channels + channel] *= gain;
+                self.samples[(frames - 1 - i) * channels + channel] *= gain;
+            }
+        }
+    }
+
     pub fn duration_sec(&self) -> f64 {
         let frames = self.samples.len() / self.channels.max(1) as usize;
         frames as f64 / self.sample_rate.max(1) as f64
@@ -22,10 +42,13 @@ pub struct MixClip {
     pub start: f64,
 }
 
+#[derive(Default)]
 pub struct MixTrack {
+    pub id: String,
     pub volume: f32,
     pub pan: f32,
     pub clips: Vec<MixClip>,
+    pub effects: Chain,
 }
 
 /// Electronic guide voice based on vowel formants; not a voicebank.
@@ -142,7 +165,10 @@ pub fn parse_wav(bytes: &[u8]) -> Result<Audio, String> {
             .collect(),
         (3, 32) => raw
             .chunks_exact(4)
-            .map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]]))
+            .map(|c| {
+                let sample = f32::from_le_bytes([c[0], c[1], c[2], c[3]]);
+                if sample.is_finite() { sample.clamp(-32.0, 32.0) } else { 0.0 }
+            })
             .collect(),
         _ => {
             return Err(format!(
@@ -184,77 +210,245 @@ pub fn write_wav(path: &Path, audio: &Audio, bits: u16) -> Result<(), String> {
     std::fs::write(path, out).map_err(|e| format!("Cannot write {}: {e}", path.display()))
 }
 
-fn to_stereo(audio: &Audio) -> Vec<[f32; 2]> {
-    if audio.channels == 1 {
-        audio.samples.iter().map(|&s| [s, s]).collect()
-    } else {
-        audio.samples.chunks_exact(2).map(|c| [c[0], c[1]]).collect()
-    }
-}
-
-/// Linear-interpolation resampler. Good enough for previews and exports; not a mastering-grade SRC.
-fn resample(frames: &[[f32; 2]], from: u32, to: u32) -> Vec<[f32; 2]> {
-    if from == to || frames.is_empty() {
-        return frames.to_vec();
-    }
-    let ratio = from as f64 / to as f64;
-    let out_len = (frames.len() as f64 / ratio).floor() as usize;
-    (0..out_len)
-        .map(|i| {
-            let pos = i as f64 * ratio;
-            let idx = pos.floor() as usize;
-            let frac = (pos - idx as f64) as f32;
-            let a = frames[idx];
-            let b = frames[(idx + 1).min(frames.len() - 1)];
-            [a[0] + (b[0] - a[0]) * frac, a[1] + (b[1] - a[1]) * frac]
-        })
-        .collect()
-}
-
 /// Equal-power pan law: pan -1 is hard left, 0 is centre, +1 is hard right.
 fn pan_gains(volume: f32, pan: f32) -> (f32, f32) {
     let angle = (pan.clamp(-1.0, 1.0) + 1.0) * FRAC_PI_4;
     (angle.cos() * volume, angle.sin() * volume)
 }
 
-/// Mixes tracks into one buffer starting at `from` seconds of the timeline.
-pub fn mix(tracks: &[MixTrack], sample_rate: u32, channels: u16, from: f64) -> Audio {
-    let mut master: Vec<[f32; 2]> = Vec::new();
-    for track in tracks {
-        let (gain_l, gain_r) = pan_gains(track.volume, track.pan);
-        for clip in &track.clips {
-            let frames = resample(&to_stereo(&clip.audio), clip.audio.sample_rate, sample_rate);
-            let mut offset = ((clip.start - from) * sample_rate as f64).round() as i64;
-            let mut skip = 0usize;
-            if offset < 0 {
-                skip = (-offset) as usize;
-                offset = 0;
-            }
-            if skip >= frames.len() {
-                continue;
-            }
-            let needed = offset as usize + frames.len() - skip;
-            if master.len() < needed {
-                master.resize(needed, [0.0; 2]);
-            }
-            for (i, frame) in frames[skip..].iter().enumerate() {
-                let dst = &mut master[offset as usize + i];
-                dst[0] += frame[0] * gain_l;
-                dst[1] += frame[1] * gain_r;
+const BLOCK_FRAMES: usize = 256;
+// Playback and export currently hold a full WAV in memory.
+const MAX_MIX_FRAMES: usize = 32_000_000;
+const QUIET: f32 = 0.000_031_623; // −90 dBFS
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Monitor {
+    /// None selects the master bus.
+    pub track_id: Option<String>,
+    pub effect_id: Option<String>,
+}
+
+#[derive(Default, Clone, Copy, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct MeterFrame {
+    input: f32,
+    output: f32,
+    effect: EffectMeter,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MeterTimeline {
+    pub interval_sec: f64,
+    frames: Vec<MeterFrame>,
+}
+
+impl MeterTimeline {
+    fn new(rate: u32) -> Self {
+        let interval = BLOCK_FRAMES * ((rate as usize / 20).div_ceil(BLOCK_FRAMES));
+        Self { interval_sec: interval as f64 / f64::from(rate), frames: Vec::new() }
+    }
+
+    fn record(&mut self, index: usize) -> &mut MeterFrame {
+        if self.frames.len() <= index {
+            self.frames.resize(index + 1, MeterFrame::default());
+        }
+        &mut self.frames[index]
+    }
+}
+
+pub struct MixOptions<'a> {
+    pub rate: u32,
+    pub channels: u16,
+    pub from: f64,
+    pub tempo: f32,
+    pub include_tails: bool,
+    pub master_volume: f32,
+    pub master_effects: &'a Chain,
+    pub monitor: Option<&'a Monitor>,
+}
+
+fn extend_bus(bus: &mut Vec<Frame>, length: usize) -> Result<(), String> {
+    if length > MAX_MIX_FRAMES {
+        return Err("Mix is too long to render at the selected sample rate".into());
+    }
+    if bus.len() < length {
+        bus.try_reserve(length - bus.len()).map_err(|_| "Not enough memory to render mix")?;
+        bus.resize(length, [0.0; 2]);
+    }
+    Ok(())
+}
+
+/// Sum resampled clips in timeline order. Interpolation uses the source phase even during preroll/seek.
+fn sum_clips(clips: &[MixClip], rate: u32, from: usize) -> Result<Vec<Frame>, String> {
+    let mut bus = Vec::new();
+    for clip in clips {
+        let channels = usize::from(clip.audio.channels);
+        let len = clip.audio.samples.len() / channels;
+        let ratio = f64::from(clip.audio.sample_rate) / f64::from(rate);
+        let length = (len as f64 / ratio).floor() as usize;
+        let start = (clip.start * f64::from(rate)).round() as usize;
+        let end = start.saturating_add(length);
+        if length == 0 || end <= from {
+            continue;
+        }
+        extend_bus(&mut bus, end - from)?;
+        let sample = |i: usize, ch: usize| clip.audio.samples[i * channels + ch.min(channels - 1)];
+        for position in start.max(from)..end {
+            let source = (position - start) as f64 * ratio;
+            let first = (source as usize).min(len - 1);
+            let next = (first + 1).min(len - 1);
+            let phase = source.fract() as f32;
+            for (ch, dst) in bus[position - from].iter_mut().enumerate() {
+                let a = sample(first, ch);
+                *dst += a + (sample(next, ch) - a) * phase;
             }
         }
     }
-    let samples = if channels == 1 {
+    Ok(bus)
+}
+
+fn render_bus(
+    bus: &mut Vec<Frame>,
+    processor: &mut Processor,
+    opts: &MixOptions<'_>,
+    dry_end: usize,
+    first_meter_frame: usize,
+    mut meters: Option<&mut MeterTimeline>,
+    fader: Frame,
+) -> Result<(), String> {
+    let base_end = bus.len();
+    let mut fade_start = usize::MAX;
+    if opts.include_tails && base_end > 0 {
+        let max_end = dry_end.saturating_add((crate::effects::MAX_TAIL_SECONDS * opts.rate as f32) as usize);
+        let wanted = base_end.saturating_add(processor.tail_frames(opts.rate));
+        let end = wanted.min(max_end);
+        extend_bus(bus, end)?;
+        if wanted >= max_end && end > base_end {
+            fade_start = end.saturating_sub(opts.rate as usize / 50).max(base_end);
+        }
+    }
+    let peak = |frames: &[Frame]| {
+        frames.iter().fold(0.0_f32, |max, frame| max.max(frame[0].abs()).max(frame[1].abs()))
+    };
+    let monitor = opts.monitor.and_then(|target| target.effect_id.as_deref());
+    let meter_window = meters.as_ref().map_or(1, |timeline| (timeline.interval_sec * f64::from(opts.rate)).round() as usize);
+    let mut offset = 0;
+    while offset < bus.len() {
+        let relative = offset.saturating_sub(first_meter_frame);
+        let until_meter_boundary = if offset < first_meter_frame {
+            first_meter_frame - offset
+        } else {
+            meter_window - relative % meter_window
+        };
+        let block_len = if meters.is_some() { BLOCK_FRAMES.min(until_meter_boundary) } else { BLOCK_FRAMES };
+        let end = (offset + block_len).min(bus.len());
+        let final_frame = bus.len() - 1;
+        let block = &mut bus[offset..end];
+        let mut reading = meters.as_deref_mut().filter(|_| offset >= first_meter_frame)
+            .map(|timeline| timeline.record(relative / meter_window));
+        if let Some(frame) = &mut reading {
+            frame.input = frame.input.max(peak(block));
+        }
+        processor.process(block, monitor.zip(reading.as_deref_mut().map(|frame| &mut frame.effect)));
+        if fader != [1.0; 2] || end > fade_start {
+            for (i, frame) in block.iter_mut().enumerate() {
+                let index = offset + i;
+                if index >= fade_start {
+                    let fade = (final_frame - index) as f32 / (final_frame - fade_start).max(1) as f32;
+                    for ch in 0..2 {
+                        frame[ch] *= fader[ch] * fade;
+                    }
+                } else {
+                    for ch in 0..2 {
+                        frame[ch] *= fader[ch];
+                    }
+                }
+            }
+        }
+        if let Some(frame) = &mut reading {
+            frame.output = frame.output.max(peak(block));
+        }
+        offset = end;
+    }
+    if base_end < bus.len() {
+        // Scan the complete predicted tail so a long pre-delay or gap between echoes cannot end the render early.
+        let above_threshold = bus[base_end..].iter().rposition(|frame| peak(std::slice::from_ref(frame)) > QUIET);
+        let keep = above_threshold.map_or(base_end, |last| base_end + 1 + last + opts.rate as usize / 2);
+        bus.truncate(keep);
+        if let Some(meters) = meters {
+            meters.frames.truncate(bus.len().saturating_sub(first_meter_frame).div_ceil(meter_window));
+        }
+    }
+    Ok(())
+}
+
+/// One deterministic graph for WAV preview and export. Stateful buses process their timeline preroll before cropping.
+pub fn mix(tracks: &[MixTrack], opts: &MixOptions<'_>) -> Result<(Audio, Option<MeterTimeline>), String> {
+    let from = (opts.from * f64::from(opts.rate)).round() as usize;
+    let mut master_processor = opts.master_effects.prepare(opts.rate, opts.tempo);
+    let mix_start = if master_processor.is_empty() { from } else { 0 };
+    let mut meters = opts.monitor.map(|_| MeterTimeline::new(opts.rate));
+    let mut master = Vec::new();
+    let mut dry_end = 0;
+    for track in tracks {
+        let mut processor = track.effects.prepare(opts.rate, opts.tempo);
+        let start = if processor.is_empty() { mix_start } else { 0 };
+        let mut bus = sum_clips(&track.clips, opts.rate, start)?;
+        let skip = mix_start - start;
+        dry_end = dry_end.max(bus.len().saturating_sub(skip));
+        let (left, right) = pan_gains(track.volume, track.pan);
+        let monitored = opts.monitor.is_some_and(|monitor| monitor.track_id.as_deref() == Some(&track.id));
+        if !processor.is_empty() || monitored {
+            let track_end = bus.len();
+            render_bus(&mut bus, &mut processor, opts, track_end, from - start,
+                if monitored { meters.as_mut() } else { None }, [left, right])?;
+        } else {
+            for frame in &mut bus {
+                frame[0] *= left;
+                frame[1] *= right;
+            }
+        }
+        let Some(bus) = bus.get(skip..) else { continue };
+        extend_bus(&mut master, bus.len())?;
+        for (dst, src) in master.iter_mut().zip(bus) {
+            dst[0] += src[0];
+            dst[1] += src[1];
+        }
+    }
+    let master_monitored = opts.monitor.is_some_and(|monitor| monitor.track_id.is_none());
+    if !master_processor.is_empty() || master_monitored {
+        render_bus(&mut master, &mut master_processor, opts, dry_end, from - mix_start,
+            if master_monitored { meters.as_mut() } else { None }, [opts.master_volume; 2])?;
+    } else if opts.master_volume != 1.0 {
+        for frame in &mut master {
+            *frame = frame.map(|sample| sample * opts.master_volume);
+        }
+    }
+    let master = master.get(from - mix_start..).unwrap_or_default();
+    let samples = if opts.channels == 1 {
         master.iter().map(|f| (f[0] + f[1]) * 0.5).collect()
     } else {
         master.iter().flat_map(|f| [f[0], f[1]]).collect()
     };
-    Audio { sample_rate, channels, samples }
+    Ok((Audio { sample_rate: opts.rate, channels: opts.channels, samples }, meters))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn wav_edge_ramps_keep_the_center_and_timeline_length() {
+        let mut audio = tone(48000, 2, 4800, 0.5);
+        audio.soften_edges();
+        assert_eq!(audio.samples.len(), 9600);
+        assert_eq!(&audio.samples[..2], &[0.0, 0.0]);
+        assert_eq!(&audio.samples[9598..], &[0.0, 0.0]);
+        assert_eq!(audio.samples[4800], 0.5);
+        assert!(audio.samples[240] > 0.0 && audio.samples[240] < 0.5);
+    }
 
     fn tone(sample_rate: u32, channels: u16, frames: usize, value: f32) -> Audio {
         Audio { sample_rate, channels, samples: vec![value; frames * channels as usize] }
@@ -292,8 +486,9 @@ mod tests {
             volume: 1.0,
             pan: -1.0,
             clips: vec![MixClip { audio: tone(1000, 1, 10, 0.8), start: 0.5 }],
+            ..MixTrack::default()
         };
-        let out = mix(&[track], 1000, 2, 0.0);
+        let out = mix(&[track], &options(&Chain::default())).unwrap().0;
         // Start at 0.5 s is frame 500 of a stereo buffer; hard-left pan puts the signal in the left channel.
         assert_eq!(out.samples.len() / 2, 510);
         assert!((out.samples[1000] - 0.8).abs() < 1e-6);
@@ -306,15 +501,87 @@ mod tests {
             volume: 1.0,
             pan: 0.0,
             clips: vec![MixClip { audio: tone(1000, 1, 10, 0.5), start: 0.0 }],
+            ..MixTrack::default()
         };
-        let out = mix(&[track], 1000, 1, 0.005);
+        let chain = Chain::default();
+        let out = mix(&[track], &MixOptions { from: 0.005, channels: 1, ..options(&chain) }).unwrap().0;
         assert_eq!(out.samples.len(), 5);
     }
 
     #[test]
     fn resample_halves_length_when_rate_halves() {
-        let frames = vec![[0.0f32, 0.0f32]; 100];
-        assert_eq!(resample(&frames, 44100, 22050).len(), 50);
+        let clip = MixClip { audio: tone(44100, 2, 100, 0.5), start: 0.0 };
+        assert_eq!(sum_clips(&[clip], 22050, 0).unwrap().len(), 50);
+    }
+
+    fn options(master: &Chain) -> MixOptions<'_> {
+        MixOptions {
+            rate: 1000, from: 0.0, channels: 2, tempo: 120.0, include_tails: true,
+            master_volume: 1.0, master_effects: master, monitor: None,
+        }
+    }
+
+    fn chain(entries: &[(&str, serde_json::Value)]) -> Chain {
+        let instances: Vec<_> = entries.iter().enumerate().map(|(index, (kind, values))| serde_json::json!({
+            "id": format!("fx-{index}"), "type": kind, "enabled": true, "version": 1, "parameters": values
+        })).collect();
+        serde_json::from_value(serde_json::json!({"version": 1, "bypass": false, "chain": instances})).unwrap()
+    }
+
+    #[test]
+    fn track_chain_isolation_order_and_master_stage() {
+        use serde_json::json;
+        let dry_bus = Chain::default();
+        let mut tracks = [
+            MixTrack { volume: 1.0, pan: -1.0, clips: vec![MixClip { audio: tone(1000, 1, 100, 0.5), start: 0.0 }], ..MixTrack::default() },
+            MixTrack { volume: 1.0, pan: 1.0, clips: vec![MixClip { audio: tone(1000, 1, 100, 0.25), start: 0.0 }], ..MixTrack::default() },
+        ];
+        let dry = mix(&tracks, &options(&dry_bus)).unwrap().0;
+        let eq = ("eq", json!({"output_db": 12}));
+        let limiter = ("limiter", json!({}));
+        tracks[0].effects = chain(&[eq.clone(), limiter.clone()]);
+        let limited = mix(&tracks, &options(&dry_bus)).unwrap().0;
+        for (wet, dry) in limited.samples.chunks_exact(2).zip(dry.samples.chunks_exact(2)) {
+            assert_eq!(wet[1], dry[1]);
+            assert!((wet[0] - 0.8912509).abs() < 1e-6);
+        }
+        tracks[0].effects = chain(&[limiter.clone(), eq]);
+        let reversed = mix(&tracks, &options(&dry_bus)).unwrap().0;
+        assert!(reversed.samples[0] > 1.9);
+        let master = chain(&[limiter]);
+        let limited_on_master = mix(&tracks, &options(&master)).unwrap().0;
+        assert!((limited_on_master.samples[0] - 0.8912509).abs() < 1e-6);
+        assert!(limited_on_master.samples[1] < dry.samples[1]);
+        tracks[0].effects.bypass = true;
+        assert_eq!(mix(&tracks, &options(&dry_bus)).unwrap().0, dry);
+        tracks[0].effects.bypass = false;
+        for effect in &mut tracks[0].effects.chain { effect.enabled = false; }
+        assert_eq!(mix(&tracks, &options(&dry_bus)).unwrap().0, dry);
+    }
+
+    #[test]
+    fn effect_tail_survives_seek_and_matches_full_render() {
+        let track = MixTrack {
+            id: "test-track".into(),
+            volume: 1.0,
+            pan: -1.0,
+            clips: vec![MixClip { audio: tone(1000, 1, 1, 0.5), start: 0.0 }],
+            effects: chain(&[("delay", serde_json::json!({
+                "time_ms": 900, "feedback": 0, "mix": 100, "high_hz": 20000,
+            }))]),
+        };
+        let tracks = [track];
+        let empty = Chain::default();
+        let render = options(&empty);
+        let full = mix(&tracks, &render).unwrap().0;
+        assert!(full.samples[1798] == 0.0 && full.samples[1800] == 0.5);
+        let monitor = Monitor { track_id: Some("test-track".into()), effect_id: Some("fx-0".into()) };
+        let seek = mix(&tracks, &MixOptions { from: 0.6, monitor: Some(&monitor), ..render }).unwrap();
+        assert_eq!(seek.0.samples, full.samples[1200..]);
+        let meters = seek.1.unwrap();
+        assert!(meters.frames.iter().any(|reading| reading.output == 0.5 && reading.input == 0.0));
+        let exact = mix(&tracks, &MixOptions { include_tails: false, ..render }).unwrap().0;
+        assert_eq!(exact.samples, vec![0.0, 0.0]);
     }
 
     #[test]

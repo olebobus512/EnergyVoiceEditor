@@ -4,6 +4,14 @@
 
 > Create synthetic voices, dialogue, voiceovers and vocals for games and other creative projects.
 
+## Быстрый старт
+
+1. Откройте **Вокальная студия**. Если голос ещё не установлен, установите Python 3.12 и нажмите **Установить Qixuan**.
+2. В студии уже есть мелодия из четырёх нот. Введите английские слова и нажмите **Синтезировать пение → Прослушать → Добавить на таймлайн**.
+3. Для своей мелодии нарисуйте ноты в пиано-ролле. Дважды щёлкните по ноте, чтобы ввести слово, затем нажмите **Спеть эти ноты**. При перетаскивании клипов удерживайте Alt для временного отключения привязки.
+4. Выберите дорожку и откройте **Объект → Эффекты**, чтобы добавить эквалайзер. Запустите воспроизведение заново, чтобы услышать изменения. Экспорт WAV использует те же параметры.
+5. В **Настройки → Предпочтения** можно сменить язык, тему и видимые панели. Выбор и установка голосов находятся в **Настройки → Каталог голосов**.
+
 ## Voicebanks (EVBANK)
 
 `Settings > Voicebank Manager` installs, checks, previews, exports and removes voice banks (`.evbank`), and packs your own from a folder. The format is described in `Documentation/EVBANK_SCHEMA.md`. **No synthesis engine can use a bank yet**: the manager says so for every bank. A test bank, `Documentation/examples/ExampleTone.evbank` (tones, not a voice), is included to try the manager. Full documentation and the roadmap: `Documentation/`.
@@ -13,6 +21,8 @@
 Settings → Extensions installs custom additive instruments and runs trusted Python note presets, with preview and Undo. Examples are in `examples/extensions/`. Settings → Voice catalogue downloads a verified Piper model or imports local ONNX/config pairs. Piper remains an optional external dependency. See [the implemented API and limits](Documentation/EXTENSIONS.md).
 
 ## Voices (current state)
+
+**Experimental English singing is available in Singing studio.** A separate Python 3.12 environment runs pinned Qixuan 2.7 DiffSinger ONNX models and the OpenVPI PC-NSF vocoder on CPU. Import a selected monophonic note clip, edit English words or explicit phonemes, render, listen and add a WAV with Undo. A four-second demo is included. Setup, model licenses and measured limitations: [SINGING.md](Documentation/SINGING.md). This adapter is separate from EVBANK; it does not imply support for arbitrary ONNX voicebanks.
 
 The piano roll can play and export notes using a built-in electronic vowel guide voice. It follows note pitch, timing and the final vowel of the lyric, but does not synthesize consonants or use the selected speech voice or EVBANK. The Rust renderer mixes these notes with WAV clips and applies track mute, solo, volume and pan. It is not a neural or sample-based singing engine. Piano-roll key previews use the same Rust instrument renderer as timeline playback and export.
 

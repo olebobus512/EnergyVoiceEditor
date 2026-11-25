@@ -1,10 +1,13 @@
 <script setup lang="ts">
-import { computed, reactive, ref, watch } from "vue";
+import { computed, onUnmounted, reactive, ref, watch } from "vue";
 import Splitter from "./Splitter.vue";
+import AudioWaveform from "./AudioWaveform.vue";
 import {
   acceptsClips,
   beginChange,
+  clipDuration,
   doc,
+  fitClipOffset,
   moveTrackTo,
   mutate,
   timelineEnd,
@@ -15,6 +18,7 @@ import {
 } from "../project";
 import type { ArrangementContext } from "../contextmenu";
 import { t } from "../i18n";
+import { hasActiveEffects } from "../effects";
 
 const props = defineProps<{
   pxPerSec: number;
@@ -27,6 +31,9 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   trackDblclick: [id: string];
+  trackEffects: [id: string];
+  seekStart: [];
+  seekEnd: [];
   headResize: [delta: number];
   headResizeEnd: [];
   context: [request: ArrangementContext & { x: number; y: number }];
@@ -92,6 +99,7 @@ let seeking = false;
 
 function seekFromRuler(event: PointerEvent) {
   if (event.button !== 0) return;
+  emit("seekStart");
   seeking = true;
   (event.currentTarget as HTMLElement).setPointerCapture(event.pointerId);
   doc.playhead = timeAt(event.clientX);
@@ -102,17 +110,24 @@ function seekMove(event: PointerEvent) {
 }
 
 function seekEnd() {
+  if (!seeking) return;
   seeking = false;
+  emit("seekEnd");
 }
 
 /** Keeps the playhead visible while it moves during playback. */
 watch(
   () => doc.playhead,
-  (time) => {
+  (time, previousTime) => {
     const el = timelineEl.value;
     if (!el || seeking || drag) return;
     const x = time * props.pxPerSec;
-    if (x > el.scrollLeft + el.clientWidth - 24 || x < el.scrollLeft) {
+    const previousX = previousTime * props.pxPerSec;
+    const left = el.scrollLeft;
+    const right = left + el.clientWidth - 24;
+    // Follow only when the playhead crosses the visible edge. If the user
+    // scrolls away, leave their view in place until the playhead returns.
+    if (previousX >= left && previousX <= right && (x > right || x < left)) {
       el.scrollLeft = Math.max(0, x - 80);
     }
   },
@@ -249,6 +264,7 @@ function trackIndexOfClip(id: string): number {
 interface DragState {
   leadId: string;
   ids: string[];
+  initialScroll: number;
   startX: number;
   startY: number;
   origins: Map<string, number>;
@@ -258,7 +274,7 @@ interface DragState {
 }
 
 let drag: DragState | null = null;
-const dragUi = reactive({ active: false, ids: [] as string[], dy: 0, targetIndex: -1 });
+const dragUi = reactive({ active: false, ids: [] as string[], offset: 0, dropX: 0, previewOffset: 0, dy: 0, targetIndex: -1 });
 
 function trackIndexAt(clientY: number): number {
   const rect = lanesEl.value?.getBoundingClientRect();
@@ -293,6 +309,7 @@ function onClipDown(event: PointerEvent, track: Track, clip: Clip) {
     if (item) origins.set(id, item.start);
   }
   drag = {
+    initialScroll: timelineEl.value?.scrollLeft ?? 0,
     leadId: clip.id,
     ids,
     startX: event.clientX,
@@ -316,36 +333,74 @@ function validDelta(state: DragState, targetIndex: number): number {
   return delta;
 }
 
+let frame = 0;
+let pointer: PointerEvent | undefined;
+function paintDrag() {
+  frame = 0;
+  if (!pointer || !drag) return;
+  const el = timelineEl.value;
+  updateDrag(pointer);
+  if (el && drag.moved) {
+    const rect = el.getBoundingClientRect();
+    const edge = (p: number, min: number, max: number) =>
+      p < min + 26 ? -Math.min(14, (min + 26 - p) / 2) : Math.min(14, Math.max(0, (p - max + 26) / 2));
+    const x = el.scrollLeft, y = el.scrollTop;
+    el.scrollBy(edge(pointer.clientX, rect.left, rect.right), edge(pointer.clientY, rect.top, rect.bottom));
+    if (x !== el.scrollLeft || y !== el.scrollTop) frame = requestAnimationFrame(paintDrag);
+  }
+}
+onUnmounted(() => cancelAnimationFrame(frame));
 function onClipMove(event: PointerEvent) {
   if (!drag) return;
-  const dx = event.clientX - drag.startX;
+  pointer = event;
+  if (!frame) frame = requestAnimationFrame(paintDrag);
+}
+function updateDrag(event: PointerEvent) {
+  if (!drag) return;
+  const dx = event.clientX - drag.startX + (timelineEl.value?.scrollLeft ?? 0) - drag.initialScroll;
   if (!drag.moved && Math.abs(dx) < 3 && Math.abs(event.clientY - drag.startY) < 3) return;
   if (!drag.moved) {
-    beginChange();
     drag.moved = true;
     dragUi.active = true;
     dragUi.ids = drag.ids;
   }
+  const delta = validDelta(drag, trackIndexAt(event.clientY));
+  const moving = new Set(drag.ids);
+  const occupied = tracks.value.map(track => track.clips.filter(clip => !moving.has(clip.id)));
   const lead = findClip(drag.leadId);
   const leadOrigin = drag.origins.get(drag.leadId);
   if (lead && leadOrigin !== undefined) {
     const lowest = Math.min(...drag.origins.values());
-    const offset = Math.max(-lowest, snapped(leadOrigin + dx / props.pxPerSec) - leadOrigin);
-    for (const [id, origin] of drag.origins) {
+    const pairs = [...drag.origins].flatMap(([id, start]) => {
       const clip = findClip(id);
-      if (clip) clip.start = Math.max(0, origin + offset);
-    }
+      const destination = occupied[trackIndexOfClip(id) + delta];
+      return clip && destination ? [{ start, duration: clipDuration(clip), occupied: destination }] : [];
+    });
+    const pointerOffset = dx / props.pxPerSec;
+    const magnet = props.snap && !event.altKey;
+    const magnetic = fitClipOffset(pairs, pointerOffset, -lowest, magnet ? 8 / props.pxPerSec : 0);
+    const offset = magnetic !== Math.max(pointerOffset, -lowest)
+      ? magnetic
+      : fitClipOffset(pairs, (magnet ? snapped(leadOrigin + pointerOffset) - leadOrigin : pointerOffset), -lowest);
+    dragUi.previewOffset = magnet ? fitClipOffset(pairs, pointerOffset, -lowest) : offset;
+    dragUi.offset = offset;
+    dragUi.dropX = (leadOrigin + offset) * props.pxPerSec;
   }
-  const delta = validDelta(drag, trackIndexAt(event.clientY));
   dragUi.targetIndex = drag.leadIndex + delta;
   dragUi.dy = tops.value[dragUi.targetIndex] - tops.value[drag.leadIndex];
 }
 
-function onClipUp() {
+function onClipUp(event: PointerEvent) {
   if (!drag) return;
+  cancelAnimationFrame(frame);
+  frame = 0;
+  pointer = undefined;
+  if (event.type !== "pointercancel") updateDrag(event);
   const state = drag;
   drag = null;
   const delta = dragUi.active ? dragUi.targetIndex - state.leadIndex : 0;
+  const offset = dragUi.offset;
+  dragUi.offset = 0;
   dragUi.active = false;
   dragUi.ids = [];
   dragUi.dy = 0;
@@ -353,6 +408,12 @@ function onClipUp() {
   if (!state.moved) {
     if (state.collapseTo) doc.selectedClips = [state.collapseTo];
     return;
+  }
+  if (event.type === "pointercancel" || (delta === 0 && offset === 0)) return;
+  beginChange();
+  for (const [id, origin] of state.origins) {
+    const clip = findClip(id);
+    if (clip) clip.start = Math.max(0, origin + offset);
   }
   if (delta !== 0) {
     const moves = state.ids.map((id) => ({ id, from: trackIndexOfClip(id) }));
@@ -394,15 +455,12 @@ function onClipDblClick(clip: Clip) {
   doc.selectedClips = [clip.id];
 }
 
-function clipStyle(track: Track, clip: Clip) {
+function clipStyle(clip: Clip) {
   const moving = dragUi.active && dragUi.ids.includes(clip.id);
   return {
     left: `${clip.start * props.pxPerSec}px`,
-    width: `${Math.max(32, clip.duration * props.pxPerSec)}px`,
-    backgroundColor: `${track.color}2e`,
-    border: `1px solid ${track.color}`,
-    color: "#ffffff",
-    transform: moving ? `translateY(${dragUi.dy}px)` : undefined,
+    width: `${clipDuration(clip) * props.pxPerSec}px`,
+    transform: moving ? `translate(${dragUi.previewOffset * props.pxPerSec}px, ${dragUi.dy}px)` : undefined,
     zIndex: moving ? 3 : undefined,
   };
 }
@@ -420,7 +478,7 @@ function clipStyle(track: Track, clip: Clip) {
     >
       <div class="spacer" :style="{ height: `${RULER_HEIGHT}px` }">
         <span class="spacer-title">TRACKS</span>
-        <button class="add-voice-btn" :title="t('addTrack')" @click.stop="emit('addTrackMenu', $event.clientX, $event.clientY)">+ Voice</button>
+        <button class="add-voice-btn" :title="t('addTrack')" @click.stop="emit('addTrackMenu', $event.clientX, $event.clientY)">+ {{ t('addTrack') }}</button>
       </div>
 
       <div ref="rowsEl" class="rows">
@@ -453,7 +511,7 @@ function clipStyle(track: Track, clip: Clip) {
             >⋮⋮</span>
             <span class="num" :style="{ color: track.color }">{{ index + 1 }}</span>
             <span class="name" :title="track.name">{{ track.name }}</span>
-            <span class="voice-chip">{{ track.voiceId || 'Aria' }}</span>
+            <span v-if="track.voiceId" class="voice-chip" :title="track.voiceId">{{ track.voiceId.split(':').pop() }}</span>
             <button
               class="kbtn"
               :class="{ on: doc.selectedTrack === track.id }"
@@ -462,6 +520,9 @@ function clipStyle(track: Track, clip: Clip) {
               @dblclick.stop
             >E</button>
             <button class="kbtn" disabled :title="t('record')">R</button>
+            <button class="kbtn fx" :class="{ on: hasActiveEffects(track.effects), bypass: track.effects?.bypass }"
+              :title="t(track.effects?.bypass ? 'fxBypass' : 'fxTrack')" :aria-label="`${t('fxTrack')} · ${track.name}`"
+              @click.stop="selectTrack(track); emit('trackEffects', track.id)" @dblclick.stop>FX</button>
             <button
               class="kbtn solo"
               :class="{ on: track.solo }"
@@ -559,6 +620,7 @@ function clipStyle(track: Track, clip: Clip) {
           @click="laneClick(track, $event)"
           @contextmenu.prevent.stop="onLaneContext($event, track)"
         >
+          <span v-if="dragUi.active && dragUi.targetIndex === index" class="drop-line" :style="{left: dragUi.dropX + 'px'}" aria-hidden="true"></span>
           <div
             v-for="clip in track.clips"
             :key="clip.id"
@@ -568,7 +630,7 @@ function clipStyle(track: Track, clip: Clip) {
               erase: tool === 'erase',
               moving: dragUi.active && dragUi.ids.includes(clip.id),
             }"
-            :style="clipStyle(track, clip)"
+            :style="clipStyle(clip)"
             :title="clip.text || clip.name"
             @pointerdown.stop="onClipDown($event, track, clip)"
             @pointermove="onClipMove"
@@ -578,8 +640,9 @@ function clipStyle(track: Track, clip: Clip) {
             @contextmenu.prevent.stop="onClipContext($event, track, clip)"
           >
             <div class="clip-inner">
-              <span class="clip-label" :style="{ color: track.color }">{{ clip.name || clip.text }}</span>
-              <div v-if="clip.notes && clip.notes.length > 0" class="mini-notes-view">
+              <span class="clip-label">{{ clip.name || clip.text }}</span>
+              <AudioWaveform v-if="clip.path" :path="clip.path" :duration="clipDuration(clip)" />
+              <div v-else-if="clip.notes && clip.notes.length > 0" class="mini-notes-view">
                 <div
                   v-for="mn in clip.notes"
                   :key="mn.id"
@@ -606,6 +669,7 @@ function clipStyle(track: Track, clip: Clip) {
 </template>
 
 <style scoped>
+.drop-line { position: absolute; inset-block: 0; width: 2px; background: var(--accent); z-index: 9; pointer-events: none; }
 .arrangement {
   display: flex;
   height: 100%;
@@ -687,15 +751,19 @@ function clipStyle(track: Track, clip: Clip) {
 .clip-inner {
   display: flex;
   flex-direction: column;
+  min-width: 0;
+  margin-inline: 8px;
   width: 100%;
   height: 100%;
   position: relative;
+  z-index: 1;
   justify-content: space-between;
   padding: 2px 0;
   box-sizing: border-box;
 }
 
 .clip-label {
+  color: #fff;
   font-size: 11px;
   font-weight: 700;
   white-space: nowrap;
@@ -708,8 +776,8 @@ function clipStyle(track: Track, clip: Clip) {
   position: relative;
   width: 100%;
   height: 16px;
-  background: rgba(0, 0, 0, 0.2);
-  border-radius: 2px;
+  background: rgba(9, 12, 28, 0.24);
+  border-radius: 4px;
   overflow: hidden;
 }
 
@@ -748,6 +816,10 @@ function clipStyle(track: Track, clip: Clip) {
 .head.selected {
   background: color-mix(in srgb, var(--tc) 16%, var(--panel));
 }
+
+.kbtn.fx { min-width: 24px; }
+.kbtn.fx.on { color: var(--accent); border-color: var(--accent); }
+.kbtn.fx.bypass { text-decoration: line-through; }
 
 .head.dragging {
   opacity: 0.45;
@@ -994,12 +1066,19 @@ function clipStyle(track: Track, clip: Clip) {
   box-sizing: border-box;
   display: flex;
   align-items: center;
-  padding: 0 8px;
-  border-radius: 5px;
-  background-image: linear-gradient(to bottom, rgba(255, 255, 255, 0.2), rgba(0, 0, 0, 0.14));
+  border: 1px solid color-mix(in srgb, var(--tc) 55%, rgba(255, 255, 255, 0.65));
+  border-radius: 9px;
+  background:
+    radial-gradient(ellipse at 12% 0%, color-mix(in srgb, var(--tc) 45%, transparent), transparent 58%),
+    radial-gradient(ellipse at 90% 100%, color-mix(in srgb, var(--tc) 30%, transparent), transparent 55%),
+    linear-gradient(135deg, rgba(255, 255, 255, 0.16), transparent 48%, rgba(255, 255, 255, 0.04)),
+    color-mix(in srgb, var(--tc) 30%, rgba(18, 22, 38, 0.84));
+  -webkit-backdrop-filter: blur(12px) saturate(125%);
+  backdrop-filter: blur(12px) saturate(125%);
   box-shadow:
-    0 1px 3px rgba(0, 0, 0, 0.45),
-    inset 0 0 0 1px rgba(255, 255, 255, 0.18);
+    0 4px 12px rgba(0, 0, 0, 0.25),
+    inset 0 1px 0 rgba(255, 255, 255, 0.34),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.08);
   font-weight: 500;
   overflow: hidden;
   white-space: nowrap;
@@ -1015,7 +1094,7 @@ function clipStyle(track: Track, clip: Clip) {
 
 .clip.selected {
   outline: 2px solid var(--accent);
-  outline-offset: -1px;
+  outline-offset: -2px;
 }
 
 .clip.moving {
@@ -1025,6 +1104,14 @@ function clipStyle(track: Track, clip: Clip) {
 
 .clip.erase {
   cursor: not-allowed;
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .clip {
+    background: color-mix(in srgb, var(--tc) 35%, #171b2a);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
 }
 
 .tail {

@@ -7,11 +7,48 @@ test.beforeEach(async ({ page }) => {
     (window as any).__TAURI_INTERNALS__ = {
       metadata: { currentWindow: { label: "main" }, currentWebview: { label: "main" } },
       transformCallback: () => next++, unregisterCallback: () => {},
-      invoke: async (command: string) => {
+      invoke: async (command: string, args?: unknown) => {
         if (command === "get_settings") return { language: "en", theme: { preset: "concept", colors }, workspace: { trackPanel:true, pianoRoll:true, terminal:true, pxPerSec:60, trackPanelWidth:300, bottomHeight:420, terminalWidth:511 }, recentProjects:[] };
+        if (command === "save_settings") return (args as any).settings;
+        if (command === "plugin:dialog|save") return "C:/roundtrip.eveproj";
+        if (command === "save_project_file") { (window as any).__savedProject = (args as any).content; return; }
+        if (command === "open_project_file") return (window as any).__savedProject;
         if (command === "get_app_info") return { version:"test", engineRunning:false };
         if (command === "list_voices") return [{id:"sapi:test",name:"Test speech voice",engine:"sapi",languages:["en-US"],supportsPitch:true}];
         if (command === "synthesize") return {path:"C:/generated/test.wav",durationSec:1.5,sampleRate:22050};
+        if (command === "fx_eq_response") return Array.from({ length: 161 }, () => 0);
+        if (command === "render_mix") {
+          const state = window as any;
+          (state.__renders ??= []).push((args as any).request);
+          return { path: "C:/generated/renders/render-1-1.wav", durationSec: 4 };
+        }
+        if (command === "read_mix_preview") {
+          const wav = new Uint8Array(44 + 64000);
+          const view = new DataView(wav.buffer);
+          const text = (offset: number, label: string) => wav.set(new TextEncoder().encode(label), offset);
+          text(0, "RIFF");
+          view.setUint32(4, wav.length - 8, true);
+          text(8, "WAVEfmt ");
+          view.setUint32(16, 16, true);
+          view.setUint16(20, 1, true);
+          view.setUint16(22, 1, true);
+          view.setUint32(24, 8000, true);
+          view.setUint32(28, 16000, true);
+          view.setUint16(32, 2, true);
+          view.setUint16(34, 16, true);
+          text(36, "data");
+          view.setUint32(40, wav.length - 44, true);
+          return wav.buffer;
+        }
+        if (command === "singing_status" || command === "singing_install") return {root:"C:/singing",ready:command === "singing_install" || !(window as any).__missingSinger,backend:"Qixuan 2.7 / DiffSinger ONNX",provider:"CPU",sampleRate:44100};
+        if (command === "singing_render") {
+          (window as any).__singingRequest = args;
+          if ((args as {score:{notes:{lyric:string}[]}}).score.notes.some(note => note.lyric === "Govno"))
+            throw "UNKNOWN_WORD: 'Govno'. Use explicit phonemes, e.g. [hh eh l ow].";
+          if ((window as any).__delaySinging) return new Promise((_, reject) => { (window as any).__cancelSinging = reject; });
+          return {path:"C:/generated/singing/test.wav",durationSec:4.19,sampleRate:44100,elapsedSec:24,cacheHit:false,attribution:"AI-generated singing: Qixuan / DiffSinger",phonemes:[{phoneme:"en/iy",startSec:0,durationSec:1}]};
+        }
+        if (command === "singing_cancel") { (window as any).__cancelSinging?.("CANCELLED"); return null; }
         if (command === "list_instruments") return structuredClone(plugins);
         if (command === "install_instrument") { plugins.push({ id:"test-bell", name:"Test Bell", version:1 }); return plugins[0]; }
         if (command === "plugin:dialog|open") return "C:/example.py";
@@ -56,9 +93,158 @@ test("Python preset requires trust, previews, applies and can be undone", async 
 test("voice catalogue explains runtime and local import", async ({page}) => {
   await settingsItem(page,"Voice catalogue");
   await expect(page.getByRole("heading",{name:"Voice catalogue"})).toBeVisible();
+  await expect(page.getByText("Test speech voice")).toBeVisible();
+  await page.getByRole("button",{name:"Catalogue",exact:true}).click();
+  await page.locator("summary").filter({hasText:"Piper"}).click();
   await expect(page.getByText("python -m pip install piper-tts")).toBeVisible();
+  await page.getByRole("button",{name:"Import",exact:true}).click();
   await expect(page.getByRole("button",{name:"Import .onnx…"})).toBeEnabled();
   await page.screenshot({path:"test-results/voice-catalog.png"});
+});
+
+test("simple settings keep color controls optional", async ({page}) => {
+  await settingsItem(page, "Preferences");
+  const dialog = page.getByRole("dialog");
+  await expect(dialog.getByRole("checkbox",{name:"Terminal"})).toBeVisible();
+  await expect(dialog.locator('input[type=color]').first()).toBeHidden();
+  await dialog.getByText("Customize colors").click();
+  await expect(dialog.locator('input[type=color]').first()).toBeVisible();
+  await dialog.getByRole("checkbox",{name:"Terminal"}).uncheck();
+  await dialog.getByRole("button",{name:"Save",exact:true}).click();
+  await expect(dialog).toBeHidden();
+  await settingsItem(page, "Preferences");
+  await expect(dialog.getByRole("checkbox",{name:"Terminal"})).not.toBeChecked();
+});
+
+test("first use offers to install the singing voice before rendering", async ({page}) => {
+  await page.evaluate(() => { (window as any).__missingSinger = true; });
+  await page.getByRole("button",{name:"Singing studio",exact:true}).click();
+  const render = page.getByRole("button",{name:"Render singing",exact:true});
+  await expect(render).toBeDisabled();
+  await page.getByRole("button",{name:"Install Qixuan",exact:true}).click();
+  await expect(render).toBeEnabled();
+});
+
+test("a fifth singing note identifies missing words and dictionary errors", async ({page}) => {
+  await page.getByRole("button",{name:"Singing studio",exact:true}).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByRole("button",{name:"Add note",exact:true}).click();
+  const lyric = dialog.getByRole("textbox",{name:"Word 5",exact:true});
+  await dialog.getByRole("button",{name:"Render singing"}).click();
+  await expect(lyric).toHaveAttribute("aria-invalid","true");
+  await lyric.fill("Govno");
+  await dialog.getByRole("button",{name:"Render singing"}).click();
+  await expect(dialog.getByText(/dictionary has no entry for “Govno”/)).toBeVisible();
+  await expect(lyric).toHaveAttribute("aria-invalid","true");
+  await lyric.fill("you");
+  await dialog.getByRole("button",{name:"Render singing"}).click();
+  await expect(dialog.getByRole("button",{name:"Add to timeline"})).toBeVisible();
+});
+
+test("the track dock persists effect order, settings, and chain bypass", async ({page}) => {
+  await page.locator(".head .name").first().click();
+  const openEffects = async () => {
+    await page.getByRole("button",{name:"Object",exact:true}).click();
+    await page.getByText("Effects",{exact:true}).click();
+  };
+  const panel = page.getByRole("complementary", { name: "Track effects" });
+  await openEffects();
+  await panel.getByRole("button", { name: "Add effect" }).click();
+  await panel.getByRole("searchbox").fill("equalizer");
+  await panel.getByRole("button", { name: /Parametric EQ/ }).click();
+  await panel.getByRole("combobox", { name: "Effect preset" }).selectOption({ label: "Clarity" });
+  await panel.getByRole("button", { name: "Add effect" }).click();
+  await panel.getByRole("searchbox").fill("delay");
+  await panel.getByRole("button", { name: /Delay Add timed/ }).click();
+  await panel.locator(".chain li").nth(1).getByRole("button", { name: "Move effect up" }).click();
+  await panel.getByRole("checkbox", { name: /Enable effect · Delay/ }).uncheck();
+  await panel.getByRole("button", { name: "Bypass chain" }).click();
+  await panel.getByRole("button",{name:"Close"}).click();
+  await settingsItem(page,"Voice catalogue");
+  const dialog = page.getByRole("dialog");
+  await dialog.getByRole("article").filter({hasText:"Test speech voice"}).getByRole("button").click();
+  await dialog.getByRole("button",{name:"Close",exact:true}).click();
+  await page.keyboard.press("Control+s");
+  await expect.poll(() => page.evaluate(() => JSON.parse((window as any).__savedProject || "{}").tracks?.[0].voiceId)).toBe("sapi:test");
+  await page.keyboard.press("Control+o");
+  await page.locator(".head .name").first().click();
+  await openEffects();
+  await expect(panel.locator(".effect-name")).toHaveText(["Delay", "Parametric EQ"]);
+  await expect(panel.getByRole("button", { name: "Bypass chain" })).toHaveAttribute("aria-pressed", "true");
+  await expect(panel.getByRole("checkbox", { name: /Enable effect · Delay/ })).not.toBeChecked();
+  await panel.getByRole("button", { name: "Parametric EQ", exact: true }).click();
+  await expect(panel.getByRole("spinbutton",{name:"Frequency", exact: true})).toHaveValue("3200");
+  await expect(panel.getByRole("spinbutton",{name:"Gain", exact: true})).toHaveValue("3");
+  await panel.getByRole("button", { name: "Duplicate effect" }).click();
+  await expect(panel.locator(".effect-name")).toHaveCount(3);
+  await page.keyboard.press("Control+z");
+  await expect(panel.locator(".effect-name")).toHaveCount(2);
+});
+
+test("legacy EQ is migrated and a user chain preset can be appended to master", async ({page}) => {
+  await page.evaluate(() => {
+    (window as any).__savedProject = JSON.stringify({
+      version: 1, name: "Legacy session", sampleRate: 44100, tracks: [
+        { id: "speech", type: "voice", name: "Narration", volume: 0.8, pan: 0, clips: [],
+          eq: { version: 1, enabled: false, frequency: 220, gainDb: -3 } },
+      ],
+    });
+  });
+  await page.keyboard.press("Control+o");
+  await page.getByRole("button", { name: "Track effects · Narration" }).click();
+  const track = page.getByRole("complementary", { name: "Track effects" });
+  await expect(track.getByRole("spinbutton", { name: "Frequency", exact: true })).toHaveValue("220");
+  await expect(track.getByRole("checkbox")).not.toBeChecked();
+  await track.getByText("Chain preset", { exact: true }).first().click();
+  await track.getByRole("button", { name: "Save preset" }).click();
+  await track.getByRole("textbox", { name: "Preset name" }).fill("Narration EQ");
+  await track.getByRole("button", { name: "Save", exact: true }).click();
+
+  await page.getByRole("button", { name: "Master effects", exact: true }).click();
+  const master = page.getByRole("complementary", { name: "Master effects" });
+  const presets = master.getByRole("combobox", { name: "Chain preset" });
+  await expect(presets).toBeVisible();
+  await presets.selectOption({ label: "Master Safety" });
+  await master.getByRole("button", { name: "Replace chain" }).click();
+  await presets.selectOption({ label: "Narration EQ" });
+  await master.getByRole("button", { name: "Append effects" }).click();
+  await expect(master.locator(".effect-name")).toHaveText(["Limiter", "Parametric EQ"]);
+  await page.keyboard.press("Control+s");
+  const project = await page.evaluate(() => JSON.parse((window as any).__savedProject));
+  expect(project.tracks[0].eq).toBeUndefined();
+  expect(project.tracks[0].effects.chain[0].id).not.toBe(project.masterEffects.chain[1].id);
+});
+
+test("preview refresh and export use the same FX graph and explicit tail setting", async ({page}) => {
+  await page.evaluate(() => {
+    (window as any).__savedProject = JSON.stringify({
+      version: 1, name: "Test mix", sampleRate: 44100, tempo: 90, tracks: [
+        { id: "voice", type: "voice", name: "Voice", volume: 1, pan: 0, clips: [{ id: "clip", name: "Audio", path: "C:/test.wav", start: 0, duration: 4 }] },
+        { id: "silent", type: "audio", name: "Muted", muted: true, volume: 1, pan: 0, clips: [] },
+      ],
+      masterEffects: { version: 1, bypass: false, chain: [{ id: "limit", type: "limiter", enabled: true, version: 1, parameters: {} }] },
+    });
+  });
+  await page.keyboard.press("Control+o");
+  await page.getByRole("button", { name: "Track effects · Voice" }).click();
+  const panel = page.getByRole("complementary", { name: "Track effects" });
+  await panel.getByRole("button", { name: "Add effect" }).click();
+  await panel.getByRole("button", { name: /Delay Add timed/ }).click();
+  await panel.getByRole("button", { name: "Play from cursor" }).click();
+  await expect(panel.getByRole("button", { name: "Refresh preview" })).toBeEnabled();
+  await panel.getByRole("button", { name: "Bypass chain" }).click();
+  const requests = () => page.evaluate(() => (window as any).__renders ?? []);
+  await expect.poll(async () => (await requests()).at(-1)?.tracks[0].effects.bypass).toBe(true);
+  await page.getByRole("button", { name: "Export", exact: true }).click();
+  await page.getByRole("button", { name: "Exact project length", exact: true }).click();
+  await expect.poll(async () => (await requests()).at(-1)?.includeTails).toBe(false);
+  const renders = await requests();
+  const [preview, exported] = renders.slice(-2);
+  expect(preview.includeTails).toBe(true);
+  expect(exported.tracks.map((track: any) => track.id)).toEqual(["voice"]);
+  expect(exported.tracks).toEqual(preview.tracks);
+  expect(exported.masterEffects).toEqual(preview.masterEffects);
+  expect(exported.tempo).toBe(90);
 });
 
 test("speech generation creates an undoable WAV clip", async ({page}) => {
@@ -81,4 +267,104 @@ test("transport fits the minimum supported window", async ({page}) => {
   expect(bounds).not.toBeNull();
   expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(1280);
   await expect(page.getByRole("button",{name:"Speech synthesis",exact:true})).toBeVisible();
+});
+
+test("clips added at the same playhead stay adjacent and cannot be dragged into one another", async ({page}) => {
+  for (const lyric of ["First take", "Second take"]) {
+    await page.getByRole("button", {name:"Speech synthesis",exact:true}).click();
+    await page.getByRole("textbox", {name:"Type dialogue text here..."}).fill(lyric);
+    await page.getByRole("button", {name:"Generate",exact:true}).click();
+    await page.getByRole("button", {name:"Add to timeline",exact:true}).click();
+    await page.getByRole("dialog").getByRole("button", {name:"Close",exact:true}).click();
+  }
+  const first = page.locator(".clip").filter({hasText:"First take"});
+  const second = page.locator(".clip").filter({hasText:"Second take"});
+  const a = (await first.boundingBox())!;
+  const b = (await second.boundingBox())!;
+  expect(b.x).toBeCloseTo(a.x + a.width, 0);
+  await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(b.x + b.width / 2 - 20, b.y + b.height / 2, {steps:5});
+  await page.mouse.up();
+  expect((await second.boundingBox())!.x).toBeCloseTo(a.x + a.width, 0);
+});
+
+test("clip follows the pointer continuously and commits to the beat at two zoom levels", async ({page}) => {
+  await page.getByRole("button",{name:"Speech synthesis",exact:true}).click();
+  await page.getByRole("textbox",{name:"Type dialogue text here..."}).fill("Drag me");
+  await page.getByRole("button",{name:"Generate",exact:true}).click();
+  await page.getByRole("button",{name:"Add to timeline"}).click();
+  await page.getByRole("dialog").getByRole("button",{name:"Close"}).click();
+  const clip = page.locator(".clip").filter({hasText:"Drag me"});
+  for (const scale of [1, 1.25]) {
+    if (scale !== 1) {
+      await page.getByRole("button",{name:"View",exact:true}).click();
+      await page.getByText("Zoom In",{exact:true}).click();
+    }
+    const initial = (await clip.boundingBox())!;
+    await page.mouse.move(initial.x + 12,initial.y + 12);
+    await page.mouse.down();
+    await page.mouse.move(initial.x + 34,initial.y + 12);
+    await expect.poll(async () => Math.round((await clip.boundingBox())!.x - initial.x)).toBe(22);
+    await page.mouse.up();
+    expect((await clip.boundingBox())!.x - initial.x).toBeCloseTo(30 * scale,0);
+    await page.keyboard.press("Control+z");
+    expect((await clip.boundingBox())!.x).toBeCloseTo(initial.x,0);
+  }
+});
+
+test("singing renders a typed score and adds an undoable vocal take", async ({page}) => {
+  await page.getByRole("button", {name:"Singing studio",exact:true}).click();
+  await page.getByRole("button", {name:"Render singing",exact:true}).click();
+  await expect(page.getByText("4.19 s of audio · rendered in 24.0 s")).toBeVisible();
+  const request = await page.evaluate(() => (window as any).__singingRequest);
+  expect(request.score.language).toBe("en");
+  expect(request.score.notes[1].startTick).toBe(1920);
+  await page.screenshot({path:"test-results/singing-studio.png"});
+  await page.getByRole("button", {name:"Add to timeline",exact:true}).click();
+  await page.getByRole("dialog").getByRole("button", {name:"Close",exact:true}).click();
+  await expect(page.locator('.clip').filter({hasText:"we can see light"})).toHaveCount(1);
+  await page.keyboard.press("Control+z");
+  await expect(page.locator('.clip').filter({hasText:"we can see light"})).toHaveCount(0);
+});
+
+test("singing cancellation restores editing without adding a clip", async ({page}) => {
+  await page.evaluate(() => { (window as any).__delaySinging = true; });
+  await page.getByRole("button", {name:"Singing studio",exact:true}).click();
+  await page.getByRole("button", {name:"Render singing",exact:true}).click();
+  await expect(page.getByRole("textbox", {name:"Word 1",exact:true})).toBeDisabled();
+  await page.getByRole("button", {name:"Cancel",exact:true}).click();
+  await expect(page.getByText("Singing render cancelled.")).toBeVisible();
+  await expect(page.getByRole("textbox", {name:"Word 1",exact:true})).toBeEnabled();
+  await expect(page.getByRole("button", {name:"Add to timeline",exact:true})).toHaveCount(0);
+});
+
+test("editing lyrics invalidates the previous singing take", async ({page}) => {
+  await page.getByRole("button", {name:"Singing studio",exact:true}).click();
+  await page.getByRole("button", {name:"Render singing",exact:true}).click();
+  await expect(page.getByRole("button", {name:"Add to timeline",exact:true})).toBeVisible();
+  await page.getByRole("textbox", {name:"Word 1",exact:true}).fill("you");
+  await expect(page.getByRole("button", {name:"Add to timeline",exact:true})).toHaveCount(0);
+});
+
+test("singing imports the selected note clip and Undo restores its mute state", async ({page}) => {
+  await settingsItem(page,"Extensions");
+  await page.getByRole("button",{name:"Choose .py…"}).click();
+  await page.getByRole("checkbox").check();
+  await page.getByRole("button",{name:"Run script",exact:true}).click();
+  await page.getByRole("button",{name:"Apply · undoable"}).click();
+  await page.getByRole("dialog").getByRole("button",{name:"Close",exact:true}).click();
+  await page.locator(".note-rect").dblclick();
+  await expect(page.locator(".lyric-input")).toBeFocused();
+  await page.locator(".lyric-input").fill("you");
+  await page.locator(".lyric-input").press("Enter");
+  await page.getByRole("button",{name:"Sing these notes",exact:true}).click();
+  await expect(page.getByRole("textbox",{name:"Word 1",exact:true})).toHaveValue("you");
+  await page.getByRole("button",{name:"Render singing",exact:true}).click();
+  await page.getByRole("button",{name:"Add to timeline",exact:true}).click();
+  await page.getByRole("dialog").getByRole("button",{name:"Close",exact:true}).click();
+  await expect(page.locator('.head.muted')).toHaveCount(1);
+  await page.keyboard.press("Control+z");
+  await expect(page.locator('.head.muted')).toHaveCount(0);
+  await expect(page.locator('.note-rect')).toHaveCount(1);
 });

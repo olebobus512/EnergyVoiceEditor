@@ -2,7 +2,7 @@
 import { computed, onMounted, onUnmounted, ref } from "vue";
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
-import { doc, mutate, newId, selectedTrackObject } from "../project";
+import { doc, insertClip, mutate, newId, selectedTrackObject } from "../project";
 import { t } from "../i18n";
 const emit = defineEmits<{ close: [] }>();
 interface Voice { id: string; name: string; engine: string; languages: string[]; supportsPitch: boolean }
@@ -27,7 +27,7 @@ async function refresh() {
   busy.value = true;
   try {
     voices.value = (await invoke<Voice[]>("list_voices", { refresh:true })).filter(v => v.engine !== "debug");
-    if (!voices.value.some(v => v.id === voiceId.value)) voiceId.value = voices.value[0]?.id ?? "";
+    if (!voices.value.some(v => v.id === voiceId.value)) voiceId.value = voices.value.find(v => v.id === selectedTrackObject()?.voiceId)?.id ?? voices.value[0]?.id ?? "";
   } catch (e) { message.value = String(e); } finally { busy.value = false; }
 }
 function stop() { preview?.pause(); preview = undefined; if (url) URL.revokeObjectURL(url); url = ""; }
@@ -61,7 +61,7 @@ function apply() {
       doc.project.tracks.push(track);
     }
     const clip = { id:newId(),name:takeText.slice(0,32),text:takeText,path:result.path,start:doc.playhead,duration:result.durationSec };
-    track.clips.push(clip); track.voiceId = takeVoice; doc.selectedTrack = track.id; doc.selectedClips = [clip.id];
+    insertClip(track, clip); track.voiceId = takeVoice; doc.selectedTrack = track.id; doc.selectedClips = [clip.id];
   });
   take.value = undefined; message.value = t("speechAdded"); stop();
 }

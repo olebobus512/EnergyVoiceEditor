@@ -1,4 +1,5 @@
 use crate::audio;
+use crate::effects::{self, Chain, Instance};
 use crate::settings::{self, Settings};
 use crate::worker::PythonWorker;
 use serde::{Deserialize, Serialize};
@@ -209,6 +210,22 @@ pub fn read_audio(app: AppHandle, path: String) -> CmdResult<tauri::ipc::Respons
 }
 
 #[tauri::command]
+pub async fn read_mix_preview(app: AppHandle, path: String) -> CmdResult<tauri::ipc::Response> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let root = generated_dir(&app)?.join("renders").canonicalize().map_err(|e| e.to_string())?;
+        let file = validate_audio_path(&root, &path)?;
+        let generated = file.file_stem().and_then(|name| name.to_str()).and_then(|name| name.strip_prefix("render-"))
+            .and_then(|name| name.split_once('-')).is_some_and(|(time, id)| time.parse::<u128>().is_ok() && id.parse::<u64>().is_ok());
+        if file.parent() != Some(root.as_path()) || !generated {
+            return Err("Invalid mix preview file".into());
+        }
+        let bytes = std::fs::read(&file).map_err(|e| format!("Cannot read preview: {e}"))?;
+        let _ = std::fs::remove_file(&file);
+        Ok(tauri::ipc::Response::new(bytes))
+    }).await.map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
 pub fn export_audio(app: AppHandle, path: String) -> CmdResult<String> {
     let source = validate_audio_path(&generated_dir(&app)?, &path)?;
     let exports = app
@@ -267,6 +284,41 @@ pub async fn import_audio(path: String) -> CmdResult<AudioInfo> {
     .map_err(|e| e.to_string())?
 }
 
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Waveform {
+    duration_sec: f64,
+    peaks: Vec<[f32; 2]>,
+}
+
+#[tauri::command]
+pub async fn audio_waveform(path: String) -> CmdResult<Waveform> {
+    if !path.to_lowercase().ends_with(".wav") {
+        return Err("Only WAV files are supported".into());
+    }
+    tauri::async_runtime::spawn_blocking(move || {
+        let audio = audio::read_wav(Path::new(&path))?;
+        let channels = usize::from(audio.channels.max(1));
+        let frames = audio.samples.len() / channels;
+        let bins = frames.min(2048);
+        let mut peaks = Vec::with_capacity(bins);
+        for bin in 0..bins {
+            let start = bin * frames / bins * channels;
+            let end = (bin + 1) * frames / bins * channels;
+            let mut low = 0.0_f32;
+            let mut high = 0.0_f32;
+            for sample in &audio.samples[start..end] {
+                if sample.is_finite() {
+                    low = low.min(*sample);
+                    high = high.max(*sample);
+                }
+            }
+            peaks.push([low.clamp(-1.0, 1.0), high.clamp(-1.0, 1.0)]);
+        }
+        Ok(Waveform { duration_sec: audio.duration_sec(), peaks })
+    }).await.map_err(|e| e.to_string())?
+}
+
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RenderClip {
@@ -277,6 +329,10 @@ pub struct RenderClip {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RenderTrack {
+    #[serde(default)]
+    pub effects: Option<Chain>,
+    #[serde(default)]
+    pub id: String,
     #[serde(default)]
     pub instrument: String,
     pub volume: f32,
@@ -303,6 +359,15 @@ pub struct RenderRequest {
     pub bit_depth: u16,
     pub from_sec: f64,
     pub tracks: Vec<RenderTrack>,
+    #[serde(default)]
+    pub master_effects: Chain,
+    #[serde(default = "default_master_volume")]
+    pub master_volume: f32,
+    #[serde(default = "default_tempo")]
+    pub tempo: f32,
+    #[serde(default = "default_include_tails")]
+    pub include_tails: bool,
+    pub monitor: Option<audio::Monitor>,
     /// Target WAV file for exports. `None` renders a preview into the generated-audio folder.
     pub output: Option<String>,
 }
@@ -312,7 +377,13 @@ pub struct RenderRequest {
 pub struct RenderResult {
     pub path: String,
     pub duration_sec: f64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub meters: Option<audio::MeterTimeline>,
 }
+
+fn default_master_volume() -> f32 { 1.0 }
+fn default_tempo() -> f32 { 120.0 }
+fn default_include_tails() -> bool { true }
 
 const MAX_TRACKS: usize = 64;
 const MAX_CLIPS: usize = 2000;
@@ -333,6 +404,10 @@ fn validate_render(request: &RenderRequest) -> CmdResult<()> {
     if request.tracks.len() > MAX_TRACKS {
         return Err(format!("Too many tracks (max {MAX_TRACKS})"));
     }
+    if !(0.0..=1.0).contains(&request.master_volume) || !(1.0..=1000.0).contains(&request.tempo) {
+        return Err("Invalid master level or project tempo".into());
+    }
+    request.master_effects.validate()?;
     let clip_count: usize = request.tracks.iter().map(|track| track.clips.len()).sum();
     if clip_count > MAX_CLIPS {
         return Err(format!("Too many clips (max {MAX_CLIPS})"));
@@ -343,6 +418,9 @@ fn validate_render(request: &RenderRequest) -> CmdResult<()> {
         return Err("Too many notes or total note duration exceeds 600 seconds".into());
     }
     for track in &request.tracks {
+        if let Some(effects) = &track.effects {
+            effects.validate()?;
+        }
         if !(0.0..=2.0).contains(&track.volume) || !(-1.0..=1.0).contains(&track.pan) {
             return Err("Track volume must be 0..2 and pan -1..1".into());
         }
@@ -372,6 +450,11 @@ fn validate_render(request: &RenderRequest) -> CmdResult<()> {
 }
 
 #[tauri::command]
+pub fn fx_eq_response(effect: Instance, sample_rate: u32) -> CmdResult<Vec<f64>> {
+    effects::eq_response(&effect, sample_rate)
+}
+
+#[tauri::command]
 pub async fn render_mix(app: AppHandle, request: RenderRequest) -> CmdResult<RenderResult> {
     validate_render(&request)?;
     let output = match &request.output {
@@ -379,17 +462,21 @@ pub async fn render_mix(app: AppHandle, request: RenderRequest) -> CmdResult<Ren
         None => {
             let dir = generated_dir(&app)?.join("renders");
             std::fs::create_dir_all(&dir).map_err(|e| format!("Cannot create {}: {e}", dir.display()))?;
-            dir.join(format!("render-{}.wav", now_millis()))
+            static RENDER_ID: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+            let id = RENDER_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            dir.join(format!("render-{}-{id}.wav", now_millis()))
         }
     };
     tauri::async_runtime::spawn_blocking(move || -> CmdResult<RenderResult> {
         let mut tracks = Vec::with_capacity(request.tracks.len());
-        for track in &request.tracks {
+        for track in request.tracks {
             let plugin = crate::extensions::resolve(&app, &track.instrument)?;
             let mut clips = Vec::with_capacity(track.clips.len());
             for clip in &track.clips {
+                let mut wav = audio::read_wav(Path::new(&clip.path))?;
+                wav.soften_edges();
                 clips.push(audio::MixClip {
-                    audio: audio::read_wav(Path::new(&clip.path))?,
+                    audio: wav,
                     start: clip.start,
                 });
             }
@@ -404,13 +491,29 @@ pub async fn render_mix(app: AppHandle, request: RenderRequest) -> CmdResult<Ren
                     });
                 }
             }
-            tracks.push(audio::MixTrack { volume: track.volume, pan: track.pan, clips });
+            tracks.push(audio::MixTrack {
+                id: track.id,
+                volume: track.volume,
+                pan: track.pan,
+                clips,
+                effects: track.effects.unwrap_or_default(),
+            });
         }
-        let mixed = audio::mix(&tracks, request.sample_rate, request.channels, request.from_sec);
+        let (mixed, meters) = audio::mix(&tracks, &audio::MixOptions {
+            rate: request.sample_rate,
+            channels: request.channels,
+            from: request.from_sec,
+            tempo: request.tempo,
+            include_tails: request.include_tails,
+            master_volume: request.master_volume,
+            master_effects: &request.master_effects,
+            monitor: request.monitor.as_ref(),
+        })?;
         audio::write_wav(&output, &mixed, request.bit_depth)?;
         Ok(RenderResult {
             path: output.to_string_lossy().into_owned(),
             duration_sec: mixed.duration_sec(),
+            meters,
         })
     })
     .await

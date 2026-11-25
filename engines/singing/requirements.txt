@@ -1,0 +1,7 @@
+# Verified Windows x64 / CPython 3.12 wheels. No Torch/CUDA required.
+numpy==2.5.5
+onnxruntime==1.32.0
+PyYAML==6.0.3
+flatbuffers==25.12.19
+packaging==26.3
+protobuf==7.36.2

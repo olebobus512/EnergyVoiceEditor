@@ -11,7 +11,9 @@ import AppDialog, { type DialogRequest } from "./components/AppDialog.vue";
 import ContextMenu from "./components/ContextMenu.vue";
 import MenuBar, { type MenuDef, type MenuItem } from "./components/MenuBar.vue";
 import PianoRoll from "./components/PianoRoll.vue";
+import TrackEffects from "./components/TrackEffects.vue";
 import SpeechStudio from "./components/SpeechStudio.vue";
+import SingingStudio from "./components/SingingStudio.vue";
 import VoiceCatalog from "./components/VoiceCatalog.vue";
 import ExtensionsDialog from "./components/ExtensionsDialog.vue";
 import { refreshInstruments } from "./extensions";
@@ -21,6 +23,7 @@ import Splitter from "./components/Splitter.vue";
 import Terminal from "./components/Terminal.vue";
 import { type ArrangementContext, hideContextMenu, showContextMenu } from "./contextmenu";
 import { t } from "./i18n";
+import { hasActiveEffects, renderableChain, type MeterFrame, type MeterTimeline } from "./effects";
 import {
   playMetronomeClick,
   setMasterVolume,
@@ -54,6 +57,7 @@ import {
   setTrackColor,
   setTrackHeight,
   setTrackVoice,
+  setProjectTempo,
   timelineEnd,
   toggleTrackFlag,
   undo,
@@ -86,6 +90,12 @@ interface AudioInfo {
 interface RenderResult {
   path: string;
   durationSec: number;
+  meters?: MeterTimeline;
+}
+
+interface MixMonitor {
+  trackId: string | null;
+  effectId?: string;
 }
 
 interface AppInfo {
@@ -99,22 +109,63 @@ const selectedVoice = ref("");
 const progress = ref(0);
 const tool = ref<"select" | "draw" | "erase">("select");
 const snap = ref(true);
-const gridSec = ref(0.5);
+const gridSec = computed(() => 60 / (doc.project.tempo || 120));
+const fxTarget = ref<"track" | "master" | null>(null);
+const currentFxTrack = computed(() => fxTarget.value === "track" ? selectedTrackObject() : undefined);
+const effectsOpen = computed(() => fxTarget.value === "master" || Boolean(currentFxTrack.value));
+const fxEffectId = ref<string>();
+const meter = ref<MeterFrame>();
+let previewMeters: MeterTimeline | undefined;
+let previewMonitor: MixMonitor | undefined;
+let meterIndex = -1;
+let requestedPreview = "";
 const showSettings = ref(false);
 const showExtensions = ref(false);
 const showVoiceCatalog = ref(false);
 const showSpeech = ref(false);
+const showSinging = ref(false);
 const showVoicebanks = ref(false);
 const playing = ref(false);
+const renderingPreview = ref(false);
 const appInfo = ref<AppInfo>({ version: "", engineRunning: false });
 const dialog = ref<{ request: DialogRequest; resolve: (value: unknown) => void } | null>(null);
 const unlisteners: (() => void)[] = [];
 let audio: HTMLAudioElement | null = null;
 let audioUrl = "";
+let previewGeneration = 0;
+let endPreviewFade: (() => void) | undefined;
 let playStart = 0;
 let frame = 0;
 let exiting = false;
 let persistTimer = 0;
+let resumeAfterSeek = false;
+
+const previewSignature = computed(() => JSON.stringify({
+  monitor: monitorTarget(),
+  tempo: doc.project.tempo,
+  master: [doc.masterVolume, doc.project.masterEffects],
+  tracks: doc.project.tracks.map(({ id, effects, muted, solo, volume, pan }) => ({ id, effects, muted, solo, volume, pan })),
+}));
+
+watch([previewSignature, playing, renderingPreview], ([signature, active, busy], _, onCleanup) => {
+  if (!active || busy || signature === requestedPreview) return;
+  const timer = window.setTimeout(() => void renderPreview(true), 280);
+  onCleanup(() => clearTimeout(timer));
+});
+
+function openTrackEffects(trackId?: string) {
+  if (trackId) doc.selectedTrack = trackId;
+  if (selectedTrackObject()) fxTarget.value = "track";
+}
+
+function openMasterEffects() {
+  fxTarget.value = "master";
+}
+
+function monitorTarget(): MixMonitor | undefined {
+  if (!effectsOpen.value) return undefined;
+  return { trackId: currentFxTrack.value?.id ?? null, effectId: fxEffectId.value };
+}
 
 const TRACK_TYPES: TrackType[] = ["voice", "instrument", "audio", "midi"];
 
@@ -151,10 +202,12 @@ function ask<T>(request: DialogRequest): Promise<T | null> {
 
 function closeTransient() {
   if (dialog.value) return dialog.value.resolve(null);
+  fxTarget.value = null;
   showSettings.value = false;
   showExtensions.value = false;
   showVoiceCatalog.value = false;
   showSpeech.value = false;
+  showSinging.value = false;
   showVoicebanks.value = false;
 }
 
@@ -207,6 +260,8 @@ async function newProject() {
   const created = await ask<{ name: string; folder: string }>({ kind: "newProject", defaultFolder: "" });
   if (!created) return;
   const path = joinPath(created.folder, `${created.name}.eveproj`);
+  stopPlayback();
+  fxTarget.value = null;
   resetProject(emptyProject(created.name), path);
   if (await writeProject(path)) logInfo(t("msgProjectCreated", baseName(path)));
 }
@@ -214,7 +269,10 @@ async function newProject() {
 async function loadProject(path: string) {
   try {
     const content = await invoke<string>("open_project_file", { path });
-    resetProject(parseProject(content), path);
+    const project = parseProject(content);
+    stopPlayback();
+    fxTarget.value = null;
+    resetProject(project, path);
     addRecent(path);
     logInfo(t("msgProjectOpened", baseName(path)));
   } catch (error) {
@@ -248,6 +306,8 @@ function addRecent(path: string) {
 
 async function closeProject() {
   if ((await confirmDiscard()) === "cancel") return;
+  stopPlayback();
+  fxTarget.value = null;
   resetProject(emptyProject(), null);
   logInfo(t("msgClosed"));
 }
@@ -277,7 +337,9 @@ function renderTracks() {
   const anySolo = doc.project.tracks.some((track) => track.solo);
   const audible = doc.project.tracks.filter((track) => !track.muted && (!anySolo || track.solo));
   return audible.map((track) => ({
-    volume: track.volume * doc.masterVolume,
+    id: track.id,
+    effects: renderableChain(track.effects),
+    volume: track.volume,
     pan: track.pan,
     instrument: track.instrument || (track.type === "voice" ? "vocal" : "piano"),
     clips: track.clips.filter((clip) => clip.path).map((clip) => ({ path: clip.path, start: clip.start })),
@@ -319,6 +381,14 @@ async function importAudio() {
 let lastFrameTime = 0;
 let lastBeat = -1;
 
+function changeTempo(event: Event) {
+  const input = event.target as HTMLInputElement;
+  if (Number.isFinite(input.valueAsNumber)) {
+    setProjectTempo(Math.min(300, Math.max(30, input.valueAsNumber)));
+  }
+  input.value = String(doc.project.tempo || 120);
+}
+
 const timeFormatted = computed(() => {
   const s = Math.max(0, doc.playhead);
   const mins = Math.floor(s / 60);
@@ -337,6 +407,9 @@ const barBeatFormatted = computed(() => {
 });
 
 function stopPlayback() {
+  previewGeneration++;
+  renderingPreview.value = false;
+  endPreviewFade?.();
   cancelAnimationFrame(frame);
   audio?.pause();
   audio = null;
@@ -344,11 +417,27 @@ function stopPlayback() {
   audioUrl = "";
   playing.value = false;
   lastBeat = -1;
+  previewMeters = undefined;
+  previewMonitor = undefined;
+  meter.value = undefined;
+  meterIndex = -1;
 }
 
 function stopAndRewind() {
+  resumeAfterSeek = false;
   stopPlayback();
   doc.playhead = 0;
+}
+
+function startSeek() {
+  resumeAfterSeek = playing.value || renderingPreview.value;
+  if (resumeAfterSeek) stopPlayback();
+}
+
+function finishSeek() {
+  if (!resumeAfterSeek) return;
+  resumeAfterSeek = false;
+  void renderPreview(false, false);
 }
 
 function playbackLoop(timestamp: number) {
@@ -371,16 +460,49 @@ function playbackLoop(timestamp: number) {
     lastBeat = currentBeat;
   }
 
-  if (audio) doc.playhead = playStart + audio.currentTime;
+  if (audio) {
+    doc.playhead = playStart + audio.currentTime;
+    const target = monitorTarget();
+    const timeline = target && previewMonitor?.trackId === target.trackId ? previewMeters : undefined;
+    const index = timeline ? Math.floor(audio.currentTime / timeline.intervalSec) : -1;
+    if (meterIndex !== index) {
+      meterIndex = index;
+      const reading = timeline?.frames[index];
+      meter.value = reading && previewMonitor?.effectId !== target?.effectId
+        ? { ...reading, effect: { reductionDb: 0, gateOpen: null } }
+        : reading;
+    }
+  }
 
   frame = requestAnimationFrame(playbackLoop);
 }
 
 async function togglePlayback() {
-  if (playing.value) {
+  if (playing.value || renderingPreview.value) {
     stopPlayback();
     return;
   }
+  await renderPreview(false);
+}
+
+function mixRequest(fromSec: number, output: string | null, includeTails = true, monitor?: MixMonitor) {
+  return {
+    sampleRate: doc.project.sampleRate,
+    channels: 2,
+    bitDepth: 16,
+    fromSec,
+    tempo: doc.project.tempo ?? 120,
+    masterVolume: doc.masterVolume,
+    masterEffects: renderableChain(doc.project.masterEffects),
+    tracks: renderTracks(),
+    includeTails,
+    monitor,
+    output,
+  };
+}
+
+async function renderPreview(refresh: boolean, countIn = true) {
+  if (renderingPreview.value) return;
   const all = allClips();
   const hasNotes = all.some((c) => c.notes && c.notes.length > 0);
   const hasWav = all.some((c) => Boolean(c.path));
@@ -388,45 +510,95 @@ async function togglePlayback() {
     return logWarning(t("msgNothingToPlay"));
   }
 
-  if (doc.countIn) {
+  if (!refresh && countIn && doc.countIn) {
     playMetronomeClick(true);
   }
 
-  {
-    playStart = doc.playhead;
-    try {
-      const result = await invoke<RenderResult>("render_mix", {
-        request: {
-          sampleRate: doc.project.sampleRate,
-          channels: 2,
-          bitDepth: 16,
-          fromSec: playStart,
-          tracks: renderTracks(),
-          output: null,
-        },
-      });
-      const data = await invoke<ArrayBuffer>("read_audio", { path: result.path });
-      stopPlayback();
-      audioUrl = URL.createObjectURL(new Blob([data], { type: "audio/wav" }));
-      audio = new Audio(audioUrl);
-      audio.playbackRate = doc.speed || 1;
-      audio.loop = doc.loop;
-      audio.onended = () => {
-        stopPlayback();
-        doc.playhead = playStart;
-      };
-      await audio.play();
-    } catch (error) {
-      logError(t("msgRenderFailed", errorText(error)));
-      stopPlayback();
+  const start = refresh ? playStart : doc.playhead;
+  const monitor = monitorTarget();
+  const generation = ++previewGeneration;
+  requestedPreview = previewSignature.value;
+  renderingPreview.value = true;
+  let next: HTMLAudioElement | undefined;
+  let url = "";
+  try {
+    const result = await invoke<RenderResult>("render_mix", { request: mixRequest(start, null, true, monitor) });
+    const data = await invoke<ArrayBuffer>("read_mix_preview", { path: result.path });
+    if (generation !== previewGeneration) return;
+    if (!result.durationSec || (refresh && (audio?.currentTime ?? 0) >= result.durationSec)) {
+      if (!refresh) logWarning(t("msgNothingToPlay"));
       return;
     }
+    url = URL.createObjectURL(new Blob([data], { type: "audio/wav" }));
+    next = new Audio(url);
+    next.playbackRate = doc.speed || 1;
+    next.loop = doc.loop;
+    if (refresh && audio) next.currentTime = audio.currentTime;
+    next.volume = refresh ? 0 : 1;
+    await next.play();
+    if (generation !== previewGeneration) return;
+    const old = audio;
+    const oldUrl = audioUrl;
+    const active = next;
+    next = undefined;
+    audioUrl = url;
+    url = "";
+    audio = active;
+    playStart = start;
+    previewMonitor = monitor;
+    previewMeters = result.meters;
+    meterIndex = -1;
+    active.onended = () => {
+      if (audio !== active) return;
+      stopPlayback();
+      doc.playhead = start;
+    };
+    if (old) {
+      old.onended = null;
+      crossfadePreview(old, oldUrl, active);
+    } else {
+      active.volume = 1;
+      playing.value = true;
+      lastFrameTime = performance.now();
+      lastBeat = Math.floor(doc.playhead * ((doc.project.tempo || 120) / 60)) - 1;
+      frame = requestAnimationFrame(playbackLoop);
+    }
+  } catch (error) {
+    if (generation === previewGeneration) logError(t("msgRenderFailed", errorText(error)));
+  } finally {
+    next?.pause();
+    if (url) URL.revokeObjectURL(url);
+    if (generation === previewGeneration) renderingPreview.value = false;
   }
+}
 
-  playing.value = true;
-  lastFrameTime = performance.now();
-  lastBeat = Math.floor(doc.playhead * ((doc.project.tempo || 120) / 60)) - 1;
-  frame = requestAnimationFrame(playbackLoop);
+function crossfadePreview(old: HTMLAudioElement, url: string, next: HTMLAudioElement) {
+  endPreviewFade?.();
+  const start = performance.now();
+  let fadeFrame = 0;
+  const cleanup = () => {
+    clearTimeout(timeout);
+    cancelAnimationFrame(fadeFrame);
+    old.pause();
+    URL.revokeObjectURL(url);
+    next.volume = 1;
+    endPreviewFade = undefined;
+  };
+  const timeout = window.setTimeout(cleanup, 90);
+  endPreviewFade = cleanup;
+  const fade = (now: number) => {
+    const progress = Math.min(1, (now - start) / 45);
+    if (audio === next) {
+      old.volume = 1 - progress;
+      next.volume = progress;
+      if (progress < 1) {
+        fadeFrame = requestAnimationFrame(fade);
+        return;
+      }
+    }
+    cleanup();
+  };
+  fadeFrame = requestAnimationFrame(fade);
 }
 
 function onMasterVolumeChange(event: Event) {
@@ -441,23 +613,28 @@ async function openExport() {
   const hasWav = all.some((c) => Boolean(c.path));
   if (!hasNotes && !hasWav) return logWarning(t("msgNothingToPlay"));
 
-  logInfo(t("msgRendering"));
+  const hasEffects = Boolean(renderableChain(doc.project.masterEffects)) ||
+    doc.project.tracks.some((track) => Boolean(renderableChain(track.effects)));
+  const choice = !hasEffects ? "tails" : await ask<string>({
+    kind: "message",
+    title: t("dlgExportTitle"),
+    message: t("fxExportQuestion"),
+    buttons: [
+      { id: "tails", label: t("fxTails"), primary: true },
+      { id: "exact", label: t("fxExactLength") },
+      { id: "cancel", label: t("cancel") },
+    ],
+  });
+  if (choice !== "tails" && choice !== "exact") return;
   try {
     const picked = await saveDialog({
       defaultPath: `${doc.project.name}.wav`,
       filters: [{ name: "Audio WAV", extensions: ["wav"] }],
     });
     if (!picked) return;
-
+    logInfo(t("msgRendering"));
     const result = await invoke<RenderResult>("render_mix", {
-      request: {
-        sampleRate: doc.project.sampleRate,
-        channels: 2,
-        bitDepth: 16,
-        fromSec: 0,
-        tracks: renderTracks(),
-        output: picked,
-      },
+      request: mixRequest(0, picked, choice === "tails"),
     });
     logInfo(t("msgRenderDone", baseName(result.path), result.durationSec.toFixed(2)));
   } catch (error) {
@@ -642,7 +819,7 @@ function shortcutLabel(id: ActionId): string {
 }
 
 function runAction(id: ActionId) {
-  if (dialog.value || showSettings.value || showVoicebanks.value || showExtensions.value || showVoiceCatalog.value || showSpeech.value) {
+  if (dialog.value || showSettings.value || showVoicebanks.value || showExtensions.value || showVoiceCatalog.value || showSpeech.value || showSinging.value) {
     if (id === "escape") closeTransient();
     return;
   }
@@ -683,6 +860,7 @@ function runAction(id: ActionId) {
 }
 
 function onKeydown(event: KeyboardEvent) {
+  if (event.key === " " && event.target instanceof HTMLElement && event.target.closest(".fx-panel button, .fx-panel input, .fx-panel select, .fx-panel summary")) return;
   dispatchShortcut(event, runAction);
 }
 
@@ -768,6 +946,7 @@ function trackMenu(track: Track): MenuItem[] {
   ];
   const items: MenuItem[] = [
     { label: t("trackProperties"), action: renameSelectedTrack },
+    { label: t("effects"), action: () => openTrackEffects(track.id) },
     {
       label: t("trackColor"),
       submenu: [
@@ -930,11 +1109,8 @@ const menus = computed<MenuDef[]>(() => [
       { label: t("saveAs"), shortcut: SHORTCUTS.saveAs, action: saveAsProject },
       { separator: true },
       { label: t("importAudio"), action: importAudio },
-      { label: t("importMidi"), disabled: true },
       { label: t("exportAudio"), action: openExport },
-      { label: t("exportMidi"), disabled: true },
       { separator: true },
-      { label: t("projectSettings"), disabled: true },
       { label: t("closeProject"), action: closeProject },
       { label: t("exit"), action: requestClose },
     ],
@@ -953,7 +1129,6 @@ const menus = computed<MenuDef[]>(() => [
       { separator: true },
       { label: t("selectAll"), shortcut: SHORTCUTS.selectAll, action: selectAllClips },
       { separator: true },
-      { label: t("preferences"), action: () => (showSettings.value = true) },
       { label: t("keyboardShortcuts"), action: showShortcuts },
     ],
   },
@@ -972,8 +1147,8 @@ const menus = computed<MenuDef[]>(() => [
       { label: t("moveDown"), action: () => moveSelectedTrack(1) },
       { label: t("trackProperties"), action: renameSelectedTrack },
       { separator: true },
-      { label: t("addMarker"), disabled: true },
-      { label: t("deleteMarker"), disabled: true },
+      { label: t("effects"), disabled: !selectedTrackObject(), action: () => openTrackEffects() },
+      { label: t("fxMaster"), action: openMasterEffects },
     ],
   },
   {
@@ -982,8 +1157,7 @@ const menus = computed<MenuDef[]>(() => [
       { label: t("showTrackPanel"), checked: ws.trackPanel, action: () => setWorkspace("trackPanel") },
       { label: t("showPianoRoll"), checked: ws.pianoRoll, action: () => setWorkspace("pianoRoll") },
       { label: t("showTerminal"), checked: ws.terminal, action: () => setWorkspace("terminal") },
-      { label: t("showInspector"), disabled: true },
-      { label: t("showBrowser"), disabled: true },
+      { label: t("snap"), checked: snap.value, action: () => { snap.value = !snap.value; } },
       { separator: true },
       { label: t("zoomIn"), action: () => setZoom(ws.pxPerSec * 1.25) },
       { label: t("zoomOut"), action: () => setZoom(ws.pxPerSec / 1.25) },
@@ -991,16 +1165,16 @@ const menus = computed<MenuDef[]>(() => [
       { separator: true },
       { label: t("fullscreen"), action: toggleFullscreen },
       { label: t("resetWorkspace"), action: resetWorkspace },
-      { label: t("workspaceLayouts"), disabled: true },
     ],
   },
   {
     label: t("settings"),
     items: [
+      { label: t("preferences"), action: () => (showSettings.value = true) },
+      { separator: true },
       { label: t("vcTitle"), action: () => (showVoiceCatalog.value = true) },
       { label: t("extensions"), action: () => (showExtensions.value = true) },
       { label: t("voicebankManager") + "...", action: () => (showVoicebanks.value = true) },
-      { label: t("preferences"), action: () => (showSettings.value = true) },
     ],
   },
   {
@@ -1009,12 +1183,8 @@ const menus = computed<MenuDef[]>(() => [
       { label: t("refreshVoices"), action: refreshVoices },
       { label: t("openVoicesFolder"), action: openVoicesFolder },
       { separator: true },
-      { label: t("documentation"), disabled: true },
-      { label: t("gettingStarted"), disabled: true },
       { label: t("keyboardShortcuts"), action: showShortcuts },
       { label: t("diagnostics"), action: showAbout },
-      { label: t("checkUpdates"), disabled: true },
-      { label: t("reportBug"), disabled: true },
       { separator: true },
       { label: t("about"), action: showAbout },
     ],
@@ -1062,17 +1232,17 @@ onUnmounted(() => {
 <template>
   <div class="app" :style="{ '--term-w': `${ws.terminalWidth}px`, '--bottom-h': `${ws.bottomHeight}px` }">
     <!-- Top Menu Bar with Logo & Menus -->
-    <MenuBar :menus="menus" :status-text="playing ? 'Playing' : 'Ready'" />
+    <MenuBar :menus="menus" :status-text="t(playing ? 'playingLabel' : 'readyLabel')" />
 
     <!-- Transport Bar -->
     <header class="transport-panel">
       <!-- Stop, Play, Loop -->
       <div class="transport-group">
-        <button class="transport-btn stop" title="Stop (Enter)" @click="stopAndRewind">■</button>
+        <button class="transport-btn stop" :title="t('stopTitle')" @click="stopAndRewind">■</button>
         <button
           class="transport-btn play"
           :class="{ playing }"
-          title="Play / Pause (Space)"
+          :title="t('playPauseLabel') + ' (Space)'"
           @click="togglePlayback"
         >
           {{ playing ? "❚❚" : "▶" }}
@@ -1080,7 +1250,7 @@ onUnmounted(() => {
         <button
           class="transport-btn loop"
           :class="{ active: doc.loop }"
-          title="Toggle Loop"
+          :title="t('loop')"
           @click="doc.loop = !doc.loop"
         >⟳</button>
       </div>
@@ -1096,9 +1266,10 @@ onUnmounted(() => {
       <!-- Tempo, Sig, Speed -->
       <div class="transport-params">
         <div class="param-item">
-          <span class="param-label">TEMPO</span>
+          <span class="param-label">{{ t('singTempo') }}</span>
           <input
-            v-model.number="doc.project.tempo"
+            :value="doc.project.tempo"
+            @change="changeTempo"
             type="number"
             min="30"
             max="300"
@@ -1110,7 +1281,7 @@ onUnmounted(() => {
           <span class="param-val">4/4</span>
         </div>
         <div class="param-item">
-          <span class="param-label">SPEED</span>
+          <span class="param-label">{{ t('speed') }}</span>
           <span
             class="param-val clickable"
             title="Click to toggle playback speed"
@@ -1131,7 +1302,7 @@ onUnmounted(() => {
           title="Metronome clicks on beats"
           @click="doc.metronome = !doc.metronome"
         >
-          Metronome
+          {{ t('metronome') }}
         </button>
         <button
           class="transport-btn toggle"
@@ -1139,7 +1310,7 @@ onUnmounted(() => {
           title="Count-in 1 bar before play"
           @click="doc.countIn = !doc.countIn"
         >
-          Count-in
+          {{ t('countIn') }}
         </button>
       </div>
 
@@ -1155,7 +1326,7 @@ onUnmounted(() => {
 
       <!-- Master volume -->
       <div class="master-volume-box">
-        <span class="master-label">MASTER</span>
+        <span class="master-label">{{ t('volume') }}</span>
         <div class="slider-wrapper">
           <input
             type="range"
@@ -1167,53 +1338,65 @@ onUnmounted(() => {
             @input="onMasterVolumeChange"
           />
         </div>
+        <button class="transport-btn icon" :class="{ active: hasActiveEffects(doc.project.masterEffects), 'fx-bypassed': doc.project.masterEffects?.bypass }"
+          :aria-label="t('fxMaster')" :title="t('fxMaster')" :aria-expanded="fxTarget === 'master'" @click="openMasterEffects">FX</button>
       </div>
 
       <div class="spacer"></div>
 
       <button class="btn-export" @click="showSpeech = true">{{ t("speechTitle") }}</button>
+      <button class="btn-export" @click="showSinging = true">{{ t("singTitle") }}</button>
       <!-- Export button -->
-      <button class="btn-export" title="Export song to WAV audio" @click="openExport">Export</button>
+      <button class="btn-export" title="Export song to WAV audio" @click="openExport">{{ t('export') }}</button>
     </header>
 
-    <!-- Main Arrangement View (Tracks + Timeline) -->
-    <main class="arrange">
-      <Arrangement
-        :px-per-sec="ws.pxPerSec"
-        :track-panel="ws.trackPanel"
-        :track-panel-width="ws.trackPanelWidth"
-        :tool="tool"
-        :snap="snap"
-        :grid-sec="gridSec"
-        @track-dblclick="editTrackFromHeader"
-        @head-resize="onHeadResize"
-        @head-resize-end="persistWorkspace"
-        @context="onArrangementContext"
-        @add-track-menu="openAddTrackMenu"
-        @zoom="setZoom"
-      />
-    </main>
+    <div class="work-area" :class="{ 'fx-open': effectsOpen }">
+      <div class="work-editor">
+        <main class="arrange">
+          <Arrangement
+            :px-per-sec="ws.pxPerSec"
+            :track-panel="ws.trackPanel"
+            :track-panel-width="ws.trackPanelWidth"
+            :tool="tool"
+            :snap="snap"
+            :grid-sec="gridSec"
+            @track-dblclick="editTrackFromHeader"
+            @head-resize="onHeadResize"
+            @head-resize-end="persistWorkspace"
+            @context="onArrangementContext"
+            @add-track-menu="openAddTrackMenu"
+            @zoom="setZoom"
+            @track-effects="openTrackEffects"
+            @seek-start="startSeek"
+            @seek-end="finishSeek"
+          />
+        </main>
 
-    <Splitter direction="y" @move="onBottomResize" @end="persistWorkspace" />
+        <Splitter direction="y" @move="onBottomResize" @end="persistWorkspace" />
 
-    <!-- Bottom Section: Piano Roll & Console -->
-    <section class="bottom">
-      <PianoRoll
-        v-if="ws.pianoRoll"
-        class="piano-pane"
-        :tempo="doc.project.tempo || 120"
-      />
-      <Splitter v-if="ws.pianoRoll && ws.terminal" direction="x" @move="onTermResize" @end="persistWorkspace" />
-      <Terminal
-        v-show="ws.terminal"
-        class="term-pane"
-        @hide="ws.terminal = false"
-      />
-    </section>
+        <section class="bottom">
+          <PianoRoll
+            v-if="ws.pianoRoll"
+            class="piano-pane"
+            @sing="id => { doc.selectedClips = [id]; showSinging = true; }"
+            :tempo="doc.project.tempo || 120"
+          />
+          <Splitter v-if="ws.pianoRoll && ws.terminal" direction="x" @move="onTermResize" @end="persistWorkspace" />
+          <Terminal
+            v-show="ws.terminal"
+            class="term-pane"
+            @hide="ws.terminal = false"
+          />
+        </section>
+      </div>
+      <TrackEffects v-show="effectsOpen" :open="effectsOpen" :track="currentFxTrack" :playing="playing" :busy="renderingPreview" :meter="meter"
+        @monitor="fxEffectId = $event" @audition="renderPreview(playing)" @close="fxTarget = null" />
+    </div>
 
     <VoicebankManager v-if="showVoicebanks" @close="showVoicebanks = false" />
     <SpeechStudio v-if="showSpeech" @close="showSpeech = false" />
-    <VoiceCatalog v-if="showVoiceCatalog" @close="showVoiceCatalog = false" @installed="refreshVoices" />
+    <SingingStudio v-if="showSinging" @close="showSinging = false" />
+    <VoiceCatalog v-if="showVoiceCatalog" @close="showVoiceCatalog = false" @installed="refreshVoices" @singing="showVoiceCatalog = false; showSinging = true" />
     <ExtensionsDialog v-if="showExtensions" @close="showExtensions = false" />
     <SettingsDialog v-if="showSettings" @close="showSettings = false" @saved="showSettings = false" />
     <AppDialog v-if="dialog" :request="dialog.request" @done="dialog.resolve($event)" />
@@ -1513,6 +1696,10 @@ body {
 }
 
 /* Arrangement Middle Section */
+.work-area, .work-editor { display: flex; flex: 1; min-height: 0; min-width: 0; }
+.work-editor { flex-direction: column; gap: 8px; }
+.fx-bypassed { text-decoration: line-through; }
+.fx-open .term-pane { max-width: 55%; }
 .arrange {
   flex: 1;
   min-height: 0;

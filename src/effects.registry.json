@@ -1,0 +1,111 @@
+[
+  {
+    "id": "eq",
+    "version": 1,
+    "label": "fxEq",
+    "description": "fxEqDesc",
+    "category": "fxMixing",
+    "params": [
+      {"id":"hp_on","label":"fxBand","min":0,"max":1,"initial":0,"step":1,"unit":"","choices":["fxOff","fxOn"],"group":"fxHighPass"},
+      {"id":"hp_hz","label":"fxFrequency","min":20,"max":20000,"initial":80,"step":1,"unit":"Hz","log":true,"group":"fxHighPass"},
+      {"id":"hp_q","label":"fxQ","min":0.2,"max":10,"initial":1,"step":0.01,"unit":"","log":true,"group":"fxHighPass"},
+      {"id":"low_on","label":"fxBand","min":0,"max":1,"initial":1,"step":1,"unit":"","choices":["fxOff","fxOn"],"group":"fxLowShelf"},
+      {"id":"low_hz","label":"fxFrequency","min":20,"max":20000,"initial":120,"step":1,"unit":"Hz","log":true,"group":"fxLowShelf"},
+      {"id":"low_db","label":"fxGain","min":-18,"max":18,"initial":0,"step":0.1,"unit":"dB","group":"fxLowShelf"},
+      {"id":"bell1_on","label":"fxBand","min":0,"max":1,"initial":1,"step":1,"unit":"","choices":["fxOff","fxOn"],"group":"fxBell1"},
+      {"id":"bell1_hz","label":"fxFrequency","min":20,"max":20000,"initial":350,"step":1,"unit":"Hz","log":true,"group":"fxBell1"},
+      {"id":"bell1_db","label":"fxGain","min":-18,"max":18,"initial":0,"step":0.1,"unit":"dB","group":"fxBell1"},
+      {"id":"bell1_q","label":"fxQ","min":0.2,"max":10,"initial":1,"step":0.01,"unit":"","log":true,"group":"fxBell1"},
+      {"id":"bell2_on","label":"fxBand","min":0,"max":1,"initial":1,"step":1,"unit":"","choices":["fxOff","fxOn"],"group":"fxBell2"},
+      {"id":"bell2_hz","label":"fxFrequency","min":20,"max":20000,"initial":1000,"step":1,"unit":"Hz","log":true,"group":"fxBell2"},
+      {"id":"bell2_db","label":"fxGain","min":-18,"max":18,"initial":0,"step":0.1,"unit":"dB","group":"fxBell2"},
+      {"id":"bell2_q","label":"fxQ","min":0.2,"max":10,"initial":1,"step":0.01,"unit":"","log":true,"group":"fxBell2"},
+      {"id":"bell3_on","label":"fxBand","min":0,"max":1,"initial":1,"step":1,"unit":"","choices":["fxOff","fxOn"],"group":"fxBell3"},
+      {"id":"bell3_hz","label":"fxFrequency","min":20,"max":20000,"initial":3200,"step":1,"unit":"Hz","log":true,"group":"fxBell3"},
+      {"id":"bell3_db","label":"fxGain","min":-18,"max":18,"initial":0,"step":0.1,"unit":"dB","group":"fxBell3"},
+      {"id":"bell3_q","label":"fxQ","min":0.2,"max":10,"initial":1,"step":0.01,"unit":"","log":true,"group":"fxBell3"},
+      {"id":"high_on","label":"fxBand","min":0,"max":1,"initial":1,"step":1,"unit":"","choices":["fxOff","fxOn"],"group":"fxHighShelf"},
+      {"id":"high_hz","label":"fxFrequency","min":20,"max":20000,"initial":8000,"step":1,"unit":"Hz","log":true,"group":"fxHighShelf"},
+      {"id":"high_db","label":"fxGain","min":-18,"max":18,"initial":0,"step":0.1,"unit":"dB","group":"fxHighShelf"},
+      {"id":"lp_on","label":"fxBand","min":0,"max":1,"initial":0,"step":1,"unit":"","choices":["fxOff","fxOn"],"group":"fxLowPass"},
+      {"id":"lp_hz","label":"fxFrequency","min":20,"max":20000,"initial":16000,"step":1,"unit":"Hz","log":true,"group":"fxLowPass"},
+      {"id":"lp_q","label":"fxQ","min":0.2,"max":10,"initial":1,"step":0.01,"unit":"","log":true,"group":"fxLowPass"},
+      {"id":"output_db","label":"fxOutputGain","min":-18,"max":18,"initial":0,"step":0.1,"unit":"dB"}
+    ]
+  },
+  {
+    "id": "compressor",
+    "version": 1,
+    "label": "fxCompressor",
+    "description": "fxCompressorDesc",
+    "category": "fxDynamics",
+    "params": [
+      {"id":"threshold_db","label":"fxThreshold","min":-60,"max":0,"initial":-18,"step":0.1,"unit":"dB"},
+      {"id":"ratio","label":"fxRatio","min":1,"max":20,"initial":3,"step":0.1,"unit":":1"},
+      {"id":"attack_ms","label":"fxAttack","min":0.1,"max":100,"initial":10,"step":0.1,"unit":"ms","log":true},
+      {"id":"release_ms","label":"fxRelease","min":10,"max":1000,"initial":100,"step":1,"unit":"ms","log":true},
+      {"id":"knee_db","label":"fxKnee","min":0,"max":12,"initial":6,"step":0.1,"unit":"dB"},
+      {"id":"makeup_db","label":"fxMakeup","min":-18,"max":18,"initial":0,"step":0.1,"unit":"dB"},
+      {"id":"mix","label":"fxMix","min":0,"max":100,"initial":100,"step":1,"unit":"%"}
+    ]
+  },
+  {
+    "id": "limiter",
+    "version": 1,
+    "label": "fxLimiter",
+    "description": "fxLimiterDesc",
+    "category": "fxDynamics",
+    "params": [
+      {"id":"ceiling_db","label":"fxCeiling","min":-12,"max":0,"initial":-1,"step":0.1,"unit":"dBFS"},
+      {"id":"input_db","label":"fxInput","min":-18,"max":18,"initial":0,"step":0.1,"unit":"dB"},
+      {"id":"release_ms","label":"fxRelease","min":10,"max":500,"initial":100,"step":1,"unit":"ms","log":true}
+    ]
+  },
+  {
+    "id": "gate",
+    "version": 1,
+    "label": "fxGate",
+    "description": "fxGateDesc",
+    "category": "fxDynamics",
+    "params": [
+      {"id":"threshold_db","label":"fxThreshold","min":-80,"max":0,"initial":-45,"step":0.1,"unit":"dB"},
+      {"id":"attack_ms","label":"fxAttack","min":0.1,"max":100,"initial":5,"step":0.1,"unit":"ms","log":true},
+      {"id":"hold_ms","label":"fxHold","min":0,"max":500,"initial":50,"step":1,"unit":"ms"},
+      {"id":"release_ms","label":"fxRelease","min":10,"max":1000,"initial":150,"step":1,"unit":"ms","log":true},
+      {"id":"range_db","label":"fxRange","min":0,"max":80,"initial":30,"step":1,"unit":"dB"}
+    ]
+  },
+  {
+    "id": "reverb",
+    "version": 1,
+    "label": "fxReverb",
+    "description": "fxReverbDesc",
+    "category": "fxSpace",
+    "params": [
+      {"id":"mode","label":"fxType","min":0,"max":2,"initial":0,"step":1,"unit":"","choices":["fxRoom","fxHall","fxPlate"]},
+      {"id":"decay","label":"fxDecay","min":0.1,"max":12,"initial":1.8,"step":0.1,"unit":"s","log":true},
+      {"id":"predelay_ms","label":"fxPredelay","min":0,"max":200,"initial":20,"step":1,"unit":"ms"},
+      {"id":"size","label":"fxSize","min":0,"max":100,"initial":50,"step":1,"unit":"%"},
+      {"id":"damping","label":"fxDamping","min":0,"max":100,"initial":50,"step":1,"unit":"%"},
+      {"id":"low_hz","label":"fxLowPassCut","min":20,"max":1000,"initial":80,"step":1,"unit":"Hz","log":true},
+      {"id":"high_hz","label":"fxHighPassCut","min":1000,"max":20000,"initial":8500,"step":1,"unit":"Hz","log":true},
+      {"id":"mix","label":"fxMix","min":0,"max":100,"initial":15,"step":1,"unit":"%"}
+    ]
+  },
+  {
+    "id": "delay",
+    "version": 1,
+    "label": "fxDelay",
+    "description": "fxDelayDesc",
+    "category": "fxSpace",
+    "params": [
+      {"id":"mode","label":"fxType","min":0,"max":1,"initial":0,"step":1,"unit":"","choices":["fxStereo","fxPingPong"]},
+      {"id":"sync","label":"fxSync","min":0,"max":5,"initial":0,"step":1,"unit":"","choices":["fxOff","fxQuarter","fxEighth","fxSixteenth","fxDottedEighth","fxTripletEighth"]},
+      {"id":"time_ms","label":"fxTime","min":1,"max":2000,"initial":300,"step":1,"unit":"ms","log":true},
+      {"id":"feedback","label":"fxFeedback","min":0,"max":95,"initial":30,"step":1,"unit":"%"},
+      {"id":"low_hz","label":"fxLowPassCut","min":20,"max":1000,"initial":20,"step":1,"unit":"Hz","log":true},
+      {"id":"high_hz","label":"fxHighPassCut","min":1000,"max":20000,"initial":15000,"step":1,"unit":"Hz","log":true},
+      {"id":"mix","label":"fxMix","min":0,"max":100,"initial":20,"step":1,"unit":"%"}
+    ]
+  }
+]

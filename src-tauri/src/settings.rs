@@ -40,7 +40,7 @@ impl Default for Workspace {
         Self {
             track_panel: true,
             piano_roll: true,
-            terminal: true,
+            terminal: false,
             px_per_sec: 60.0,
             track_panel_width: 300.0,
             bottom_height: 420.0,
