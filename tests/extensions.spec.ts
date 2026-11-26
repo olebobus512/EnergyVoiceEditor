@@ -1,4 +1,5 @@
 import { test, expect } from "@playwright/test";
+import { readFileSync } from "node:fs";
 test.beforeEach(async ({ page }) => {
   await page.addInitScript(() => {
     let next = 1;
@@ -17,6 +18,7 @@ test.beforeEach(async ({ page }) => {
         if (command === "list_voices") return [{id:"sapi:test",name:"Test speech voice",engine:"sapi",languages:["en-US"],supportsPitch:true}];
         if (command === "synthesize") return {path:"C:/generated/test.wav",durationSec:1.5,sampleRate:22050};
         if (command === "fx_eq_response") return Array.from({ length: 161 }, () => 0);
+        if (command === "preview_note") { (window as any).__previewNote = args; return [0, 0]; }
         if (command === "render_mix") {
           const state = window as any;
           (state.__renders ??= []).push((args as any).request);
@@ -67,6 +69,36 @@ async function settingsItem(page: any, label: string) {
   await page.getByRole("button", {name:"Settings", exact:true}).click();
   await page.getByText(label, {exact:true}).click();
 }
+
+test("legacy note velocity survives edit, undo, export and reopening", async ({ page }) => {
+  const original = readFileSync("tests/fixtures/legacy-velocity.eveproj", "utf8");
+  await page.evaluate(text => { (window as any).__savedProject = text; }, original);
+  await page.keyboard.press("Control+o");
+  const note = page.locator(".note-rect");
+  await note.click();
+  const field = page.getByRole("spinbutton", { name: "Note velocity" });
+  await expect(field).toHaveValue("127");
+  expect(await page.evaluate(() => (window as any).__savedProject)).toBe(original);
+  await field.fill("48");
+  await field.press("Enter");
+  await expect.poll(() => page.evaluate(() => (window as any).__previewNote)).toMatchObject({
+    instrument: "piano", midi: 69, sampleRate: 44100, velocity: 48 / 127,
+  });
+  await page.keyboard.press("Control+z");
+  await expect(field).toHaveValue("127");
+  await page.keyboard.press("Control+y");
+  await expect(field).toHaveValue("48");
+  await page.getByRole("button", { name: "Export", exact: true }).click();
+  await expect.poll(() => page.evaluate(() => (window as any).__renders?.at(-1)?.tracks[0].notes[0].velocity)).toBe(48 / 127);
+  await page.keyboard.press("Control+s");
+  const saved = await page.evaluate(() => JSON.parse((window as any).__savedProject));
+  expect(saved).toMatchObject({ version: 2, sampleRate: 44100 });
+  expect(saved.tracks[0].clips[0].notes[0]).toMatchObject({ id: "a4", lyric: "la", velocity: 48 / 127 });
+  await page.keyboard.press("Control+o");
+  await note.click();
+  await expect(field).toHaveValue("48");
+  await page.screenshot({path: "test-results/velocity-after.png"});
+});
 test("instrument installation appears in piano-roll selector", async ({page}) => {
   await settingsItem(page,"Extensions");
   await page.getByRole("button",{name:"Install instrument…"}).click();

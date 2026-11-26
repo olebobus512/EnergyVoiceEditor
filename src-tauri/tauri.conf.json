@@ -35,8 +35,12 @@
       "icons/icon.ico"
     ],
     "resources": {
-      "../engines/python-runtime/": "python-runtime/",
-      "../engines/singing/": "singing/",
+      "../engines/python-runtime/main.py": "python-runtime/main.py",
+      "../engines/python-runtime/engines/*.py": "python-runtime/engines/",
+      "../engines/python-runtime/engines/sapi_synth.ps1": "python-runtime/engines/sapi_synth.ps1",
+      "../engines/singing/*.py": "singing/",
+      "../engines/singing/model-assets.json": "singing/model-assets.json",
+      "../engines/singing/requirements.txt": "singing/requirements.txt",
       "../tools/setup_singing.py": "tools/setup_singing.py"
     }
   }

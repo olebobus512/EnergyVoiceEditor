@@ -1,6 +1,6 @@
 # Audio rendering and export
 
-Status: **offline mix implemented**; synthesis stages not started.
+Playback and export use the Rust offline mixer. Note synthesis, track inserts, master inserts and tails are described in [Audio engine](AUDIO_ENGINE.md).
 
 ## Today
 `render_mix` takes sample rate (8000–192000), channels (1/2), bit depth (16/24), start time and the track list, and writes a WAV. Preview writes into the generated-audio folder; export writes to the chosen file. Preview and export use the same function.

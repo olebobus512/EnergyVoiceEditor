@@ -4,14 +4,15 @@ import { doc, type Track } from "./project";
 import { logError } from "./logger";
 let sequence = 0;
 let current: AudioBufferSourceNode | undefined;
-export async function previewTrackNote(track: Track | undefined, midi: number, lyric = "la") {
+export async function previewTrackNote(track: Track | undefined, midi: number, lyric = "la", velocity = 1) {
   const ticket = ++sequence;
   const context = getAudioContext();
   current?.stop(); current = undefined;
   try {
-    const samples = await invoke<number[]>("preview_note", { instrument: track?.instrument || (track?.type === "voice" ? "vocal" : "piano"), midi, lyric });
+    const sampleRate = doc.project.sampleRate;
+    const samples = await invoke<number[]>("preview_note", { instrument: track?.instrument || (track?.type === "voice" ? "vocal" : "piano"), midi, lyric, velocity, sampleRate });
     if (ticket !== sequence) return;
-    const buffer = context.createBuffer(1, samples.length, 22050);
+    const buffer = context.createBuffer(1, samples.length, sampleRate);
     buffer.copyToChannel(new Float32Array(samples), 0);
     const source = context.createBufferSource();
     const gain = context.createGain();

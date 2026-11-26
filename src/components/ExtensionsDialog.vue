@@ -10,7 +10,7 @@ const busy = ref(false);
 const message = ref("");
 const script = ref("");
 const trusted = ref(false);
-const result = ref<{ name: string; tempo?: number; notes: Omit<Note, "id">[] } | null>(null);
+const result = ref<{ name: string; tempo?: number; notes: Omit<Note, "id" | "velocity">[] } | null>(null);
 let source = "";
 let targetId = "";
 async function install() {
@@ -51,7 +51,7 @@ function apply() {
     const tempo = preset.tempo ?? doc.project.tempo ?? 120;
     // Do not change existing project tempo implicitly; convert preset timing instead.
     const scale = (doc.project.tempo ?? 120) / tempo;
-    const notes = preset.notes.map(note => ({ ...note, id: newId(), start: note.start * scale, duration: note.duration * scale }));
+    const notes = preset.notes.map(note => ({ ...note, id: newId(), velocity: 1, start: note.start * scale, duration: note.duration * scale }));
     const clip = { id: newId(), name: preset.name, start: doc.playhead, duration: Math.max(...notes.map(note => note.start + note.duration)) * 60 / (doc.project.tempo ?? 120), path: "", notes };
     insertClip(track, clip);
     doc.selectedTrack = track.id; doc.activeClipId = clip.id; doc.selectedClips = [clip.id];

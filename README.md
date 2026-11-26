@@ -18,11 +18,11 @@
 
 ## Extensions and downloadable voices
 
-Settings → Extensions installs custom additive instruments and runs trusted Python note presets, with preview and Undo. Examples are in `examples/extensions/`. Settings → Voice catalogue downloads a verified Piper model or imports local ONNX/config pairs. Piper remains an optional external dependency. See [the implemented API and limits](Documentation/EXTENSIONS.md).
+Settings → Extensions installs custom additive instruments and runs trusted Python note presets, with preview and Undo. Examples are in `examples/extensions/`. Settings → Voice catalogue downloads a verified Piper model or imports local ONNX/config pairs. Piper remains an optional external dependency. See [the implemented API and limits](Documentation/PYTHON_PLUGIN_API.md).
 
 ## Voices (current state)
 
-**Experimental English singing is available in Singing studio.** A separate Python 3.12 environment runs pinned Qixuan 2.7 DiffSinger ONNX models and the OpenVPI PC-NSF vocoder on CPU. Import a selected monophonic note clip, edit English words or explicit phonemes, render, listen and add a WAV with Undo. A four-second demo is included. Setup, model licenses and measured limitations: [SINGING.md](Documentation/SINGING.md). This adapter is separate from EVBANK; it does not imply support for arbitrary ONNX voicebanks.
+**Experimental English singing is available in Singing studio.** A separate Python 3.12 environment runs pinned Qixuan 2.7 DiffSinger ONNX models and the OpenVPI PC-NSF vocoder on CPU. Import a selected monophonic note clip, edit English words or explicit phonemes, render, listen and add a WAV with Undo. A four-second demo is included. Setup, model licenses and measured limitations: [Singing synthesis](Documentation/SINGING_SYNTHESIS.md). This adapter is separate from EVBANK; it does not imply support for arbitrary ONNX voicebanks.
 
 The piano roll can play and export notes using a built-in electronic vowel guide voice. It follows note pitch, timing and the final vowel of the lyric, but does not synthesize consonants or use the selected speech voice or EVBANK. The Rust renderer mixes these notes with WAV clips and applies track mute, solo, volume and pan. It is not a neural or sample-based singing engine. Piano-roll key previews use the same Rust instrument renderer as timeline playback and export.
 

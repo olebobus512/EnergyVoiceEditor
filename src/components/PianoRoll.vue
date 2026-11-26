@@ -62,6 +62,23 @@ const activeClip = computed(() => getActiveClip());
 const activeTrack = computed(() => (activeClip.value ? trackOf(activeClip.value.id) : undefined) ?? selectedTrackObject() ?? doc.project.tracks[0]);
 const trackColor = computed(() => activeTrack.value?.color || "#ff5c7a");
 const notes = computed<Note[]>(() => activeClip.value?.notes ?? []);
+const selectedNote = computed(() => notes.value.find(note => note.id === doc.selectedNote));
+
+function changeVelocity(event: Event) {
+  const input = event.target as HTMLInputElement;
+  const note = selectedNote.value;
+  if (!note) return;
+  const value = input.valueAsNumber;
+  if (!Number.isInteger(value) || value < 0 || value > 127) {
+    input.value = String(Math.round(note.velocity * 127));
+    return;
+  }
+  const velocity = value / 127;
+  if (note.velocity !== velocity) {
+    mutate(() => { note.velocity = velocity; });
+    void previewTrackNote(activeTrack.value, note.midi, note.lyric, velocity);
+  }
+}
 
 // Note editing / dragging state
 const editingNoteId = ref<string | null>(null);
@@ -147,6 +164,7 @@ function onGridPointerDown(event: PointerEvent) {
       start: startBeat,
       duration: defaultDuration,
       lyric: "la",
+      velocity: 1,
     });
     void previewTrackNote(activeTrack.value, midi);
     if (newNote) {
@@ -169,7 +187,7 @@ function onNotePointerDown(event: PointerEvent, note: Note, isResize = false) {
   }
 
   // Play preview
-  void previewTrackNote(activeTrack.value, note.midi, note.lyric);
+  void previewTrackNote(activeTrack.value, note.midi, note.lyric, note.velocity);
 
   // Setup dragging
   dragging = {
@@ -407,6 +425,12 @@ onMounted(() => {
       </div>
     </div>
 
+    <label class="note-velocity">
+      {{ t('noteVelocity') }}
+      <input type="number" min="0" max="127" step="1" :disabled="!selectedNote"
+        :value="selectedNote ? Math.round(selectedNote.velocity * 127) : ''"
+        @change="changeVelocity" @keydown.enter.prevent="($event.target as HTMLInputElement).blur()">
+    </label>
   </div>
 </template>
 
@@ -432,6 +456,24 @@ onMounted(() => {
   background: var(--background);
   border-bottom: 1px solid rgba(255, 255, 255, 0.08);
   flex: none;
+}
+
+.note-velocity {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 3px 12px;
+  background: var(--panel);
+  color: var(--text);
+  font-size: 12px;
+}
+.note-velocity input {
+  width: 5em;
+  color: var(--text);
+  background: var(--button);
+  border: 1px solid var(--bar);
+  border-radius: 4px;
+  padding: 3px 6px;
 }
 
 .tabs {

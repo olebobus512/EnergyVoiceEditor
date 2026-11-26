@@ -94,7 +94,9 @@ async function render() {
   } catch (e) { if (!disposed) {
       const raw = String(e);
       const word = raw.match(/UNKNOWN_WORD: '(.+?)'\. Use explicit/);
-      if (word) invalidNote.value = notes.findIndex(n => n.lyric === word[1]);
+      const location = raw.match(/NOTE (\d+):/);
+      if (location) invalidNote.value = Number(location[1]) - 1;
+      else if (word) invalidNote.value = notes.findIndex(n => n.lyric === word[1]);
       message.value = word ? t("wordMissing", word[1]) : t(raw === "CANCELLED" ? "singCancelled" : "renderError");
       details.value = raw === "CANCELLED" ? "" : raw;
     } }

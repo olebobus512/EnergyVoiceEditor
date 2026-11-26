@@ -1,6 +1,6 @@
 # DSP engine
 
-Status: **design only.** No pitch or time processing exists. Based on public descriptions of the algorithms, not on any product's internals.
+The shipping mixer provides EQ, compressor, limiter, gate, reverb and delay in track and master chains. Processors maintain state across 256-frame blocks, support bypass and expose render-time metering. See [Audio engine](AUDIO_ENGINE.md). The pitch and time processing algorithms below remain design proposals.
 
 ## Algorithms considered
 | Method | Good at | Weak at | Needs |

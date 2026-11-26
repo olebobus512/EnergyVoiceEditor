@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "name": "Legacy keys",
+  "sampleRate": 44100,
+  "tempo": 120,
+  "tracks": [{
+    "id": "keys", "type": "instrument", "name": "Keys", "instrument": "piano",
+    "color": "#D4C185", "volume": 0.8, "pan": 0,
+    "clips": [{
+      "id": "phrase", "name": "Phrase", "path": "", "start": 0, "duration": 1,
+      "notes": [{ "id": "a4", "midi": 69, "start": 0, "duration": 1, "lyric": "la" }]
+    }]
+  }]
+}

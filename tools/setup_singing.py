@@ -9,6 +9,7 @@ import json
 from pathlib import Path
 import subprocess
 import sys
+import tempfile
 import urllib.request
 import venv
 import zipfile
@@ -21,15 +22,34 @@ RELEASES = [
 ]
 
 
-def install_archive(root, name, url, expected_size, digest):
+def install_archive(root, name, url, expected_size, digest, assets):
     target = root / "models" / name
-    if target.exists():
-        print(f"Keeping existing {target}; asset verification will check it.", flush=True)
+    if not target.resolve().is_relative_to(root.resolve()):
+        raise ValueError("Model folder is outside the installation")
+    prefix = f"models/{name}/"
+    required = {path[len(prefix):]: checksum for path, checksum in assets.items() if path.startswith(prefix)}
+    if not required:
+        raise ValueError(f"No checksums for {name}")
+    repairs = []
+    for relative, checksum in required.items():
+        file = target / relative
+        if not file.resolve().is_relative_to(target.resolve()):
+            raise ValueError(f"Asset outside model folder: {relative}")
+        if file.is_file() and file.stat().st_size <= 1024 ** 3:
+            with file.open("rb") as stream:
+                if hashlib.file_digest(stream, "sha256").hexdigest() == checksum:
+                    continue
+        repairs.append(relative)
+    if not repairs:
+        print(f"Verified existing {target}", flush=True)
         return
-    stage = root / ".staging" / name
-    stage.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix=f".{name}-", dir=root) as staging:
+        install_verified_files(Path(staging), target, url, expected_size, digest, required, repairs)
+
+
+def install_verified_files(stage, target, url, expected_size, digest, required, repairs):
     archive = stage / "download.zip"
-    print(f"Downloading {name}: {expected_size / 1e6:.1f} MB", flush=True)
+    print(f"Downloading {target.name}: {expected_size / 1e6:.1f} MB", flush=True)
     h = hashlib.sha256()
     size = 0
     with urllib.request.urlopen(url, timeout=60) as response, archive.open("wb") as output:
@@ -49,10 +69,19 @@ def install_archive(root, name, url, expected_size, digest):
                 raise ValueError("Unsafe archive member")
             if (entry.external_attr >> 16) & 0o170000 == 0o120000: raise ValueError("Archive symlink")
         z.extractall(extracted)
-    target.parent.mkdir(exist_ok=True)
-    extracted.rename(target)
-    archive.unlink()  # This exact verified download is no longer needed.
-    stage.rmdir()
+    for relative in repairs:
+        with (extracted / relative).open("rb") as stream:
+            if hashlib.file_digest(stream, "sha256").hexdigest() != required[relative]:
+                raise ValueError(f"Asset verification failed: {relative}")
+    if not target.exists():
+        target.parent.mkdir(exist_ok=True)
+        extracted.rename(target)
+        return
+    # Preserve unrelated files in an existing model installation.
+    for relative in repairs:
+        destination = target / relative
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        (extracted / relative).replace(destination)
 
 
 def main():
@@ -68,14 +97,15 @@ def main():
     print("Qixuan terms: https://github.com/yqzhishen/qixuan-diffsinger/blob/main/terms_of_use/Terms_of_Use.zh-CN.md")
     print("Vocoder: OpenVPI / DiffSinger Community, CC BY-NC-SA 4.0. https://openvpi.github.io/vocoders/")
     print("Published audio: disclose AI synthesis, credit Qixuan (绮萱) / DiffSinger. Models are separate from EVE's code.", flush=True)
-    for release in RELEASES: install_archive(root, *release)
+    package = Path(__file__).resolve().parents[1]
+    source = package / "engines/singing"
+    if not source.is_dir(): source = package / "singing"
+    if not (source / "backend.py").is_file(): raise ValueError("Singing adapter resources are missing")
+    assets = json.loads((source / "model-assets.json").read_text())
+    for release in RELEASES: install_archive(root, *release, assets)
     runtime = root / "venv"
     if not (runtime / "pyvenv.cfg").exists(): venv.EnvBuilder(with_pip=True).create(runtime)
     executable = runtime / ("Scripts/python.exe" if sys.platform == "win32" else "bin/python")
-    package = Path(__file__).resolve().parents[1]
-    source = package / "engines/singing"
-    if not source.is_dir(): source = package / "singing"  # Standalone release layout.
-    if not (source / "backend.py").is_file(): raise ValueError("Singing adapter resources are missing")
     subprocess.run([str(executable), "-m", "pip", "install", "--only-binary=:all:", "-r", str(source / "requirements.txt")], check=True)
     sys.path.insert(0, str(source))
     from backend import verify_assets

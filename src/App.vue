@@ -344,7 +344,7 @@ function renderTracks() {
     instrument: track.instrument || (track.type === "voice" ? "vocal" : "piano"),
     clips: track.clips.filter((clip) => clip.path).map((clip) => ({ path: clip.path, start: clip.start })),
     notes: track.clips.flatMap((clip) => (clip.notes ?? []).map((note) => ({
-      midi: note.midi, lyric: note.lyric,
+      midi: note.midi, lyric: note.lyric, velocity: note.velocity,
       start: clip.start + note.start * 60 / (doc.project.tempo || 120),
       duration: note.duration * 60 / (doc.project.tempo || 120),
     }))),

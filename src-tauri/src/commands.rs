@@ -1,4 +1,5 @@
 use crate::audio;
+use crate::note_voice::NoteVoice;
 use crate::effects::{self, Chain, Instance};
 use crate::settings::{self, Settings};
 use crate::worker::PythonWorker;
@@ -52,7 +53,7 @@ fn ensure_worker<'a>(
     slot: &'a mut Option<PythonWorker>,
     app: &AppHandle,
 ) -> CmdResult<&'a mut PythonWorker> {
-    if slot.is_none() {
+    if !slot.as_mut().is_some_and(PythonWorker::is_running) {
         let log_app = app.clone();
         let script = if cfg!(debug_assertions) {
             PathBuf::from(WORKER_SCRIPT)
@@ -192,12 +193,10 @@ pub async fn synthesize(
 }
 
 #[tauri::command]
-pub fn preview_note(app: AppHandle, instrument: String, midi: u8, lyric: String) -> CmdResult<Vec<f32>> {
-    if midi > 127 || lyric.chars().count() > 100 { return Err("Invalid preview note".into()); }
-    let audio = match crate::extensions::resolve(&app, &instrument)? {
-        Some(plugin) => plugin.render(midi, 0.5, 22050),
-        None => audio::instrument_note(&instrument, midi, &lyric, 0.5, 22050),
-    };
+pub fn preview_note(app: AppHandle, instrument: String, midi: u8, lyric: String, sample_rate: Option<u32>, velocity: Option<f32>) -> CmdResult<Vec<f32>> {
+    let preset = crate::extensions::resolve(&app, &instrument)?;
+    let voice = NoteVoice::resolve(&instrument, preset.as_ref())?;
+    let audio = voice.render(midi, &lyric, 0.5, sample_rate.unwrap_or(22050), velocity.unwrap_or(1.0))?;
     Ok(audio.samples)
 }
 
@@ -346,6 +345,8 @@ pub struct RenderTrack {
 #[serde(rename_all = "camelCase")]
 pub struct RenderNote {
     pub midi: u8,
+    #[serde(default = "full_velocity")]
+    pub velocity: f32,
     pub lyric: String,
     pub start: f64,
     pub duration: f64,
@@ -382,6 +383,7 @@ pub struct RenderResult {
 }
 
 fn default_master_volume() -> f32 { 1.0 }
+fn full_velocity() -> f32 { 1.0 }
 fn default_tempo() -> f32 { 120.0 }
 fn default_include_tails() -> bool { true }
 
@@ -434,7 +436,7 @@ fn validate_render(request: &RenderRequest) -> CmdResult<()> {
         }
         if track.notes.len() > MAX_CLIPS { return Err("Too many notes".into()); }
         for note in &track.notes {
-            if note.midi > 127 || !note.start.is_finite() || !(0.0..=3600.0).contains(&note.start)
+            if note.midi > 127 || !(0.0..=1.0).contains(&note.velocity) || !note.start.is_finite() || !(0.0..=3600.0).contains(&note.start)
                 || !note.duration.is_finite() || !(0.01..=60.0).contains(&note.duration)
                 || note.start + note.duration > 3600.0 || note.lyric.chars().count() > 100 {
                 return Err("Invalid note timing, pitch or lyric".into());
@@ -471,6 +473,7 @@ pub async fn render_mix(app: AppHandle, request: RenderRequest) -> CmdResult<Ren
         let mut tracks = Vec::with_capacity(request.tracks.len());
         for track in request.tracks {
             let plugin = crate::extensions::resolve(&app, &track.instrument)?;
+            let voice = NoteVoice::resolve(&track.instrument, plugin.as_ref())?;
             let mut clips = Vec::with_capacity(track.clips.len());
             for clip in &track.clips {
                 let mut wav = audio::read_wav(Path::new(&clip.path))?;
@@ -483,10 +486,7 @@ pub async fn render_mix(app: AppHandle, request: RenderRequest) -> CmdResult<Ren
             for note in &track.notes {
                 if track.instrument != "vocal" || !note.lyric.trim().is_empty() {
                     clips.push(audio::MixClip {
-                        audio: match &plugin {
-                            Some(plugin) => plugin.render(note.midi, note.duration, request.sample_rate),
-                            None => audio::instrument_note(&track.instrument, note.midi, &note.lyric, note.duration, request.sample_rate),
-                        },
+                        audio: voice.render(note.midi, &note.lyric, note.duration, request.sample_rate, note.velocity)?,
                         start: note.start,
                     });
                 }

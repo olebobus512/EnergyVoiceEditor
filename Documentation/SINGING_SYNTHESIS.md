@@ -1,22 +1,15 @@
 # Singing synthesis
 
-Status: **design only.** No singing synthesis exists: no notes, no phonemizer, no concatenative engine, no neural model. Nothing in the app produces sung audio.
+Singing Studio renders monophonic English phrases on CPU using the Qixuan 2.7 DiffSinger ONNX bank and the OpenVPI PC-NSF vocoder. Select the studio, install Qixuan or choose an existing runtime, edit notes and lyrics, then render, audition and insert the generated WAV. Inserting a take can mute the original guide and can be undone.
 
-## Pipeline (master prompt §4.2, as designed)
-1. Project data: notes (MIDI pitch, start, duration, lyric, phonemes), pitch and expression curves, voice bank, backend, settings.
-2. Validate: note overlap rules, pitch inside the bank's `pitchRange`, bank usable by the backend.
-3. Phonemise lyrics (PHONEMIZER_SYSTEM.md), map phonemes to notes: vowel on the note start by default, consonants before the beat; the user can edit boundaries.
-4. Timing: phoneme boundaries from note timing and unit lengths.
-5. Pitch: base note + portamento + vibrato + hand-drawn curve → F0 per frame.
-6. Expression: dynamics, breathiness, etc. as the backend supports them.
-7. Backend synthesis: classic = select units, scale pitch/duration, join; neural = model inference in the Python process.
-8. Assemble audio, hand to the renderer, return a file path.
+The packaged Python adapter verifies the pinned model files before using the dictionary, duration, variance, acoustic and vocoder networks. It derives F0 from the note pitch, returns phoneme timing and caches audio using the score, assets and runtime identity. Rust supervises the process, cancellation, output directory and five-minute deadline. The readiness check verifies that the interpreter and all listed assets exist. Hash verification takes place during installation and rendering.
 
-The pipeline is backend-independent: steps 1–6 produce a **render plan** (a plain data structure); step 7 consumes it.
+The score contract uses 960 ticks per quarter note, at most 128 monophonic notes and a maximum 30-second phrase. A word outside the bank dictionary requires an explicit pronunciation such as `[hh eh l ow]`. Errors identify the affected note. See engines/singing/score.py, engines/singing/model-assets.json and the shared example examples/singing/english-light.json.
 
-## Backends
-- `eve-classic` (Rust): unit selection + DSP_ENGINE.md. First target: sustained vowels from `ExampleTone.evbank`, then real banks.
-- `eve-neural` (Python, ONNX Runtime): only after a model with a suitable licence is chosen. If no model is available the backend interface and tests may exist, and the UI must say that neural synthesis is not available.
+## Installation and verification
 
-## Definition of done (from the prompt)
-Create a note, type lyrics, get phonemes, audio is generated, played and exported, and **changing the note changes the result**. None of this is met yet.
+Run `py -3.12 tools/setup_singing.py` on Windows for the development installation. The application installer uses the separate app-data model directory. The setup script downloads pinned releases, verifies SHA-256, installs Python dependencies in a separate venv and verifies individual model files. Re-running setup checks and repairs incomplete model files. The base executable includes neither the models nor the Python environment.
+
+Use `cargo test --manifest-path src-tauri/Cargo.toml real_singing_model_renders_through_rust_supervisor -- --ignored --nocapture` with the development runtime installed. This invokes the real backend and verifies finite, audible, mono 44.1 kHz WAV output. An unchanged score may use the content cache. Record cacheHit when reporting inference time.
+
+Model terms and source URLs are printed by tools/setup_singing.py. Generated takes include attribution to Qixuan / DiffSinger and OpenVPI / DiffSinger Community. This adapter supports the pinned bank and vocoder. General EVBANK singing, alternate models and GPU inference remain separate milestones.

@@ -7,11 +7,15 @@ Each model file found in the folder becomes one selectable voice. Piper has no p
 """
 
 import importlib.util
+import json
 import os
 import re
 import shutil
 import subprocess
 import sys
+import tempfile
+import wave
+from pathlib import Path
 
 from .common import validate_params, wav_info
 
@@ -39,14 +43,37 @@ class PiperEngine:
         self._command_override = command
         self._flag_style = None
         self._hinted = False
+        self._voice_key = None
+        self._voice = None
         if voices_dir:
             self.configure(voices_dir)
 
     def configure(self, voices_dir):
         self._root = os.path.join(voices_dir, "piper") if voices_dir else None
+        self._voice_key = self._voice = None
 
     def unavailable_reason(self):
+        if self._command() is None:
+            return "PIPER_RUNTIME_MISSING: install piper-tts in the speech worker's Python environment"
         return None
+
+    def _check_pair(self, model):
+        root = os.path.realpath(self._root)
+        config = model + ".json"
+        for path in (model, config):
+            if not os.path.isfile(path) or os.path.commonpath([root, os.path.realpath(path)]) != root:
+                raise ValueError(f"PIPER_PAIR: missing or out-of-folder asset: {os.path.basename(path)}")
+        if not 0 < os.path.getsize(model) <= 1024 ** 3:
+            raise ValueError("PIPER_MODEL: expected a nonempty model of at most 1 GiB")
+        with open(config, "rb") as stream:
+            raw = stream.read(1024 ** 2 + 1)
+        if len(raw) > 1024 ** 2:
+            raise ValueError("PIPER_CONFIG: configuration exceeds 1 MiB")
+        data = json.loads(raw)
+        audio = data.get("audio") if isinstance(data, dict) else None
+        rate = audio.get("sample_rate") if isinstance(audio, dict) else None
+        if not isinstance(rate, int) or not 8000 <= rate <= 192000 or not isinstance(data.get("phoneme_id_map"), dict):
+            raise ValueError("PIPER_CONFIG: expected audio.sample_rate and phoneme_id_map")
 
     def _command(self):
         if self._command_override:
@@ -78,6 +105,11 @@ class PiperEngine:
             return []
         voices = []
         for path in models:
+            try:
+                self._check_pair(path)
+            except (OSError, ValueError) as error:
+                print(f"[piper] {os.path.basename(path)}: {error}", file=sys.stderr, flush=True)
+                continue
             relative = os.path.relpath(path, self._root).replace(os.sep, "/")
             name, language = describe_model(os.path.splitext(os.path.basename(path))[0])
             voices.append(
@@ -108,6 +140,36 @@ class PiperEngine:
                 self._flag_style = "dash"
         return "--length_scale" if self._flag_style == "underscore" else "--length-scale"
 
+    def _render_module(self, model, output, text, speed):
+        """The worker serves one request at a time. Keep one CPU model across takes."""
+        if self._command_override or importlib.util.find_spec("piper") is None:
+            return False
+        from piper import PiperVoice
+        if not hasattr(PiperVoice, "synthesize_wav"):
+            return False  # Older releases support the CLI contract below.
+        from piper import SynthesisConfig
+        from piper.phonemize_espeak import ESPEAK_DATA_DIR
+
+        model = Path(model).resolve()
+        key = [str(model)]
+        for path in (model, Path(str(model) + ".json")):
+            stat = path.stat()
+            key.extend((stat.st_size, stat.st_mtime_ns))
+        if self._voice_key != key:
+            self._voice_key = self._voice = None
+            self._voice = PiperVoice.load(model, use_cuda=False, espeak_data_dir=ESPEAK_DATA_DIR.name)
+            self._voice_key = key
+        # The Windows eSpeak bridge in Piper 1.3 cannot open an absolute Unicode
+        # data path. Its ASCII package-relative directory works with the same files.
+        previous = os.getcwd()
+        try:
+            os.chdir(ESPEAK_DATA_DIR.parent)
+            with wave.open(output, "wb") as wav:
+                self._voice.synthesize_wav(text, wav, SynthesisConfig(length_scale=1.0 / speed))
+        finally:
+            os.chdir(previous)
+        return True
+
     def synthesize(self, text, voice_id, output_path, speed, pitch, progress):
         validate_params(text, speed, pitch)
         if not voice_id.startswith(ID_PREFIX):
@@ -122,22 +184,27 @@ class PiperEngine:
             inside = False
         if not inside or not os.path.isfile(model):
             raise ValueError(f"unknown voice: {voice_id}")
+        self._check_pair(model)
         command = self._command()
         if command is None:
             raise RuntimeError("Piper is not installed: run  pip install piper-tts")
         if round(pitch) != 0:
             print("[piper] Piper voices have no pitch control; the pitch setting was ignored", file=sys.stderr, flush=True)
-        args = [*command, "-m", model, "-f", output_path, self._length_flag(command), f"{1.0 / speed:.4f}"]
         progress(0.1)
-        done = subprocess.run(
-            args,
-            input=" ".join(text.split()).encode("utf-8"),
-            capture_output=True,
-            timeout=TIMEOUT_SEC,
-        )
-        if done.returncode != 0 or not os.path.isfile(output_path):
-            details = (done.stderr or b"").decode("utf-8", errors="replace").strip()[-400:] or "no details"
-            raise RuntimeError(f"Piper failed: {details}")
-        sample_rate, duration = wav_info(output_path)
+        text = " ".join(text.split())
+        with tempfile.NamedTemporaryFile(dir=os.path.dirname(os.path.abspath(output_path)), suffix=".wav", delete=False) as stage:
+            temporary = stage.name
+        try:
+            if not self._render_module(model, temporary, text, speed):
+                args = [*command, "-m", model, "-f", temporary, self._length_flag(command), f"{1.0 / speed:.4f}"]
+                done = subprocess.run(args, input=text.encode("utf-8"), capture_output=True, timeout=TIMEOUT_SEC)
+                if done.returncode != 0:
+                    details = (done.stderr or b"").decode("utf-8", errors="replace").strip()[-400:] or "no details"
+                    raise RuntimeError(f"Piper failed: {details}")
+            sample_rate, duration = wav_info(temporary)
+            os.replace(temporary, output_path)
+        finally:
+            if os.path.exists(temporary):
+                os.unlink(temporary)
         progress(1.0)
         return {"path": output_path, "sample_rate": sample_rate, "duration_sec": duration}

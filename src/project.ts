@@ -7,6 +7,7 @@ export type TrackType = "voice" | "audio" | "instrument" | "midi";
 export interface Note {
   id: string;
   midi: number;
+  velocity: number;
   start: number;
   duration: number;
   lyric: string;
@@ -49,7 +50,7 @@ export interface Track {
 }
 
 export interface Project {
-  version: 1;
+  version: 2;
   name: string;
   sampleRate: number;
   tempo?: number;
@@ -75,9 +76,9 @@ export function acceptsClips(type: TrackType): boolean {
 
 export function emptyProject(name = "Untitled"): Project {
   return {
-    version: 1,
+    version: 2,
     name,
-    sampleRate: 22050,
+    sampleRate: 48000,
     tempo: 120,
     timeSignature: [4, 4],
     tracks: [
@@ -504,8 +505,11 @@ export function parseProject(text: string): Project {
     throw new Error("The file is not valid JSON");
   }
   if (typeof value !== "object" || value === null) throw new Error("The file does not contain a project");
-  const project = value as Partial<Project>;
-  if (project.version !== 1) throw new Error(`Unsupported project version: ${String(project.version)}`);
+  const project = value as Partial<Omit<Project, "version">> & { version?: number };
+  if (project.version !== 1 && project.version !== 2) throw new Error(`Unsupported project version: ${String(project.version)}`);
+  if (project.version === 1 && project.sampleRate === undefined) project.sampleRate = 22050;
+  if (typeof project.sampleRate !== "number" || !Number.isInteger(project.sampleRate) ||
+      project.sampleRate < 8000 || project.sampleRate > 192000) throw new Error("Invalid project sample rate");
   if (typeof project.name !== "string" || !Array.isArray(project.tracks)) {
     throw new Error("The project file is missing required fields");
   }
@@ -535,8 +539,16 @@ export function parseProject(text: string): Project {
         throw new Error("The project contains an invalid clip");
       }
       clip.notes = Array.isArray(clip.notes) ? clip.notes : [];
+      for (const note of clip.notes) {
+        if (!note || typeof note !== "object") throw new Error("Invalid project note");
+        if (project.version === 1 && note.velocity === undefined) note.velocity = 1;
+        if (!Number.isFinite(note.velocity) || note.velocity < 0 || note.velocity > 1) {
+          throw new Error("Note velocity must be between 0 and 1");
+        }
+      }
     }
   }
+  project.version = 2;
   return project as Project;
 }
 

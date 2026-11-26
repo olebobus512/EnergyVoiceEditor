@@ -5,7 +5,7 @@ use serde_json::{json, Value};
 use std::{io::{BufRead, BufReader, Read, Write}, path::{Path, PathBuf}, process::{Child, Command, Stdio}, sync::{Arc, Mutex, atomic::{AtomicBool, Ordering}, mpsc}, time::{Duration, Instant}};
 use tauri::{AppHandle, Emitter, Manager, State};
 
-const BANK: &str = "models/qixuan/Qixuan_v2.7.0_DiffSinger_OpenUtau/dsconfig.yaml";
+const MODEL_ASSETS: &str = include_str!("../../engines/singing/model-assets.json");
 const DEADLINE: Duration = Duration::from_secs(300);
 const MAX_EVENT_BYTES: usize = 512 * 1024;
 
@@ -53,7 +53,8 @@ fn root(app: &AppHandle) -> Result<PathBuf, String> {
     else { Ok(app.path().app_data_dir().map_err(|e| e.to_string())?.join("singing")) }
 }
 fn ready(root: &Path) -> bool {
-    python(root).is_file() && root.join(BANK).is_file() && root.join("models/vocoder/vocoder.yaml").is_file()
+    python(root).is_file() && serde_json::from_str::<std::collections::BTreeMap<String, String>>(MODEL_ASSETS)
+        .is_ok_and(|assets| !assets.is_empty() && assets.keys().all(|file| root.join(file).is_file()))
 }
 #[tauri::command]
 pub fn singing_status(app: AppHandle) -> Result<SingingStatus, String> {
