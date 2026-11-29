@@ -2,6 +2,8 @@ mod voice_catalog;
 mod extensions;
 mod pty;
 mod audio;
+mod note_stream;
+mod wav_output;
 mod note_voice;
 mod effects;
 mod commands;

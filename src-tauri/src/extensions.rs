@@ -1,3 +1,4 @@
+#[cfg(test)]
 use crate::audio::Audio;
 use serde::{Deserialize, Serialize};
 use std::{fs, io::{Read, Write}, path::{Path, PathBuf}, process::{Command, Stdio}, time::{Duration, Instant}};
@@ -21,16 +22,21 @@ impl Instrument {
         if !(0.001..=2.0).contains(&self.attack) || !(0.001..=3.0).contains(&self.release) || !(0.0..=20.0).contains(&self.decay) { return Err("Invalid envelope".into()); }
         Ok(())
     }
+    #[cfg(test)]
     pub fn render(&self, midi: u8, duration: f64, rate: u32) -> Audio {
+        let mut samples = vec![0.0; (duration * rate as f64).ceil() as usize];
+        self.fill(midi, duration, rate, 0, &mut samples);
+        Audio { sample_rate: rate, channels: 1, samples }
+    }
+    pub fn fill(&self, midi: u8, duration: f64, rate: u32, first: usize, output: &mut [f32]) {
         let frequency = 440.0 * 2.0_f64.powf((midi as f64 - 69.0) / 12.0);
         let norm = self.harmonics.iter().sum::<f64>().max(1.0);
-        let samples = (0..(duration * rate as f64).ceil() as usize).map(|i| {
-            let t = i as f64 / rate as f64;
+        for (index, sample) in output.iter_mut().enumerate() {
+            let t = (first + index) as f64 / rate as f64;
             let envelope = (t / self.attack).min(1.0) * ((duration - t) / self.release).clamp(0.0, 1.0) * (-t * self.decay).exp();
             let signal: f64 = self.harmonics.iter().enumerate().filter(|(h, _)| frequency * ((*h + 1) as f64) < rate as f64 * 0.45).map(|(h, weight)| (std::f64::consts::TAU * frequency * (h + 1) as f64 * t).sin() * weight).sum();
-            (signal / norm * envelope * 0.4) as f32
-        }).collect();
-        Audio { sample_rate: rate, channels: 1, samples }
+            *sample = (signal / norm * envelope * 0.4) as f32;
+        }
     }
 }
 fn root(app: &AppHandle) -> Result<PathBuf, String> {

@@ -40,21 +40,31 @@ Windows x64 on an Intel Core i5-11400H. Runtime measurements are individual obse
 
 The isolated singing model tree measured 597,444,698 bytes, its Python environment 125,442,704 bytes and the separate test Piper environment 149,193,243 bytes. The local LJ Speech model and config measured 114,199,011 and 4,970 bytes. These optional assets are outside the base release. Inspect before/after screenshots of the same v1 fixture in [the original editor](engine-2/velocity-before.png) and [the v2 editor](engine-2/velocity-after.png).
 
-## Windows release
+## Windows release for the first vertical slice
 
 The NSIS payload executable is 7,961,088 bytes (7.59 MiB), SHA-256 129a415bec40148ee1d82fd1bb082418ec8c47b4fe07d92e8c054348ef718ca5. The installer is 2,846,475 bytes (2.71 MiB). All 11 sidecar resources in the extracted package matched the publication source files byte for byte. The installed portable EXE and sidecars matched the NSIS payload. Tauri sets its three-byte bundle marker during packaging.
 
 One fresh-profile WebView2 run of this packaged executable reached the editor in 1,184 ms, returned 24,000 mono samples for a 0.5-second A4 at velocity 0.5 in 23.1 ms, and exported the same note to stereo PCM16 in 23.1 ms. Both channels matched expected quantization for every frame. Browser launch, IPC and file rendering were exercised on the existing development machine. Full installer registration and first use on a clean Windows system remain unverified.
+
+## Follow-up — 2026-11-29
+
+Master FX occupies a separate toolbar group to the right of the volume slider. The Russian UI regression checks 1280, 1600 and 1920 pixels, including the Export button at the right edge. The native smoke test independently checks the packaged button geometry and opens the master effects panel. During the UI run, an animation-frame timestamp earlier than the crossfade start caused an out-of-range media volume. The crossfade now clamps both ends of its gain ramp.
+
+Note-only renders now stream from scheduled voices into an atomic WAV writer. The native test compares the block path against the buffered reference byte-for-byte with overlapping vocal and organ notes, an offset seek, track and master compressors and mono PCM24. A separate stereo PCM16 export exercises 10,001 notes over 16 tracks, with 1,000.1 cumulative note-seconds in a 300.1-second arrangement. See AUDIO_ENGINE.md for routing conditions and limits.
+
+The follow-up release passed all 18 browser tests. The locked Rust test suite passed 77 tests and skipped 3 marked as ignored. The NSIS installer measured 2,857,831 bytes. The installed portable EXE matched its extracted payload at 7,991,296 bytes, SHA-256 `51e0f12b978e4963ba3b617a0f4e8e1d6c34135e9b2c075251cbc621260fd9a0`.
+
+Running `node tools/smoke_audio_engine.mjs <installed-exe> --long-project` on that portable copy exited successfully. With a fresh WebView2 profile, startup took 1,180 ms. A 24,000-frame note preview took 23 ms and the short WAV export took 38.4 ms. The PCM24 comparison passed. The 10,001-note stereo WAV at 48 kHz took 22.077 seconds to export. The peak observed working set of the main process was 43,286,528 bytes (41.28 MiB). The test opened the master effects panel from its new position in the [installed Russian toolbar](engine-2/master-fx-toolbar.png).
 
 ## Open phase gates
 
 | Phase | Status and next verification |
 | --- | --- |
 | 0 — audit | Baseline, compatibility fixture, source recovery and release smoke recorded. Independent fresh Windows installation, cold/warm load series, CPU/RSS profiling and other operating systems remain unverified. |
-| 1 — engine | Partial. Next build a bounded block renderer and frame scheduler, compare seek/preroll/export and note releases, then connect CPAL device discovery and transport (play/pause/stop/seek/loop). Current timeline still renders a whole WAV. Key audition uses the dry voice. Native XRUN, hotplug and physical latency tests remain open. |
+| 1 — engine | Partial. A frame scheduler and bounded PCM block renderer serve note projects. Next stream imported files, metering and tails, verify note releases, then connect CPAL device discovery and transport (play/pause/stop/seek/loop). Current timeline still renders a whole WAV. Key audition uses the dry voice. Native XRUN, hotplug and physical latency tests remain open. |
 | 2 — instruments | Existing additive instruments and harmonic presets work. Registry/state, SF2, sample packs, drums/choke, synthesis families, instrument browser and full catalog remain open. |
 | 3 — vocals | Real English speech and singing verified. Next implement managed runtime settings/Doctor, verify a Russian catalog voice and custom models, test provider discovery and CUDA, improve cancellation and recovery of external CLI process trees. |
 | 4 — mixer/offline | Existing six insert effects, master bus, tails and rendered meters remain. Buses, sends, sidechain, automation, advanced DSP, streaming stems, float WAV and codecs remain open. |
 | 5 — Python SDK | Legacy script preview/apply/Undo remains usable. Versioned project transactions, richer edit proposals, offline sample processing and examples remain open. |
 | 6 — plugin SDK | Existing instrument JSON is a preset. Executable WASM DSP, scoped host capabilities, versioned state, manager and UI contributions require implementation and isolation tests. |
-| 7 — release and performance | Native VST3/CLAP hosting, recording/MIDI, 5-minute device run with 64 active voices on 16 tracks and the 10,000-note bounded-memory export still require implementation and measurement. Licensing inventory, clean-machine installation, physical listening, all themes/DPI and complete E2E acceptance remain open. |
+| 7 — release and performance | Native VST3/CLAP hosting, recording/MIDI, 5-minute device run with 64 active voices on 16 tracks remain open. The 10,001-note offline export has been exercised on the packaged app. Licensing inventory, clean-machine installation, physical listening, all themes/DPI and complete E2E acceptance remain open. |

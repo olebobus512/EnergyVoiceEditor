@@ -10,8 +10,16 @@ Both audition and offline rendering resolve built-ins and installed harmonic pre
 
 `render_mix` receives notes in seconds and WAV clip positions. Source notes use beats at a constant project tempo. Rust decodes mono/stereo WAV (integer PCM 16/24/32 or float32), linearly resamples, sums clips onto stereo tracks, processes the track inserts, applies constant-power pan and volume, and sums to the master. The master insert chain precedes the master fader. Seeking preserves effect preroll. Selected track/effect meter readings come from rendered buffers.
 
-Timeline playback opens a rendered WAV. Export uses the same track and master graph. The desktop UI writes stereo PCM16 at the project rate. The Rust command also accepts mono and PCM24. Effects process in 256-frame blocks within in-memory buses. The current renderer allocates per-note PCM and full mix buffers, limits note count to 2,000 and cumulative note duration to 600 seconds. It does not provide a native device callback, live parameter automation or streaming export.
+Timeline playback still prepares a WAV for the webview. The desktop export writes stereo PCM16 at the project rate. The Rust command also supports mono and PCM24. Both paths stage the output beside the destination, flush it and publish the completed file atomically.
 
-## Next engine boundary
+### Block rendering for note projects
 
-Retain the tested dry voice and effect behavior while moving note generation and mixing into a frame-range renderer. First verify block-size independence against the offline mixer, then connect a file writer and native device callback to that renderer. The device thread needs preallocated buffers, bounded event delivery and diagnostics for underruns. Hardware and long-project acceptance tests are tracked in ENGINE_2_PROGRESS.md.
+The scheduler sorts events by start frame, tracks overlapping voices and writes the mix in 512-frame blocks. It keeps per-track event metadata and current block audio in memory. Each active voice uses its absolute offset within the note, preserving oscillator phase and envelope across blocks and seeks. Stateful effects receive preroll before the selected output range. Track sum order, fader, pan and master gain follow the reference mixer.
+
+This path serves note-only projects when effect metering is closed. EQ, compressor, limiter and gate work on the stream. Delay and reverb also work with exact-length export. Imported WAV clips, effect metering or rendering delay/reverb tails use the existing buffered mixer. That mixer retains its 2,000-note and 600 cumulative note-second limits. The streaming path accepts up to 100,000 events and up to 512 million cumulative voice frames. Both paths retain input timing and track-count validation. Webview previews have their own memory limit.
+
+## Verification and next engine boundary
+
+Run `node tools/smoke_audio_engine.mjs path/to/energyvoiceeditor.exe --long-project` on Windows. The packaged test checks the toolbar, compares PCM16 key audition with export, compares a mono PCM24 seek through track and master compressors with the reference mixer, and exports 10,001 notes on 16 tracks. It reports elapsed time and peak working set of the application process. The WebView2 child processes are outside that memory measurement.
+
+Next extend streaming to file-backed audio, meters and effect tails. Native device output, realtime transport and hardware underrun measurements remain open.

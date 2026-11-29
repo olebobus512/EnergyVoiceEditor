@@ -416,7 +416,11 @@ fn validate_render(request: &RenderRequest) -> CmdResult<()> {
     }
     let note_count: usize = request.tracks.iter().map(|track| track.notes.len()).sum();
     let note_seconds: f64 = request.tracks.iter().flat_map(|track| &track.notes).map(|note| note.duration).sum();
-    if note_count > MAX_CLIPS || !note_seconds.is_finite() || note_seconds > 600.0 {
+    if crate::note_stream::supports(request) {
+        if note_count > 100_000 || note_seconds * f64::from(request.sample_rate) > 512_000_000.0 {
+            return Err("Note render exceeds the event or synthesis-work budget".into());
+        }
+    } else if note_count > MAX_CLIPS || !note_seconds.is_finite() || note_seconds > 600.0 {
         return Err("Too many notes or total note duration exceeds 600 seconds".into());
     }
     for track in &request.tracks {
@@ -434,7 +438,6 @@ fn validate_render(request: &RenderRequest) -> CmdResult<()> {
                 return Err(format!("Clip is not a WAV file: {}", clip.path));
             }
         }
-        if track.notes.len() > MAX_CLIPS { return Err("Too many notes".into()); }
         for note in &track.notes {
             if note.midi > 127 || !(0.0..=1.0).contains(&note.velocity) || !note.start.is_finite() || !(0.0..=3600.0).contains(&note.start)
                 || !note.duration.is_finite() || !(0.01..=60.0).contains(&note.duration)
@@ -470,6 +473,12 @@ pub async fn render_mix(app: AppHandle, request: RenderRequest) -> CmdResult<Ren
         }
     };
     tauri::async_runtime::spawn_blocking(move || -> CmdResult<RenderResult> {
+        if crate::note_stream::supports(&request) {
+            let presets = request.tracks.iter().map(|t| crate::extensions::resolve(&app, &t.instrument))
+                .collect::<Result<Vec<_>, _>>()?;
+            let duration_sec = crate::note_stream::render(&request, &presets, &output)?;
+            return Ok(RenderResult { path: output.to_string_lossy().into_owned(), duration_sec, meters: None });
+        }
         let mut tracks = Vec::with_capacity(request.tracks.len());
         for track in request.tracks {
             let plugin = crate::extensions::resolve(&app, &track.instrument)?;

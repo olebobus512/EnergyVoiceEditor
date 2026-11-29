@@ -52,7 +52,7 @@ pub struct MixTrack {
 }
 
 /// Electronic guide voice based on vowel formants; not a voicebank.
-pub fn vowel_note(midi: u8, lyric: &str, duration: f64, sample_rate: u32) -> Audio {
+fn fill_vowel(midi: u8, lyric: &str, duration: f64, sample_rate: u32, first: usize, output: &mut [f32]) {
     let vowel = lyric.to_lowercase().chars().rev().find(|c| "aeiouаеёиоуыэюя".contains(*c)).unwrap_or('a');
     let (f1, f2): (f64, f64) = match vowel {
         'i' | 'и' | 'ы' => (300.0, 2300.0),
@@ -62,10 +62,8 @@ pub fn vowel_note(midi: u8, lyric: &str, duration: f64, sample_rate: u32) -> Aud
         _ => (800.0, 1200.0),
     };
     let freq = 440.0 * 2.0_f64.powf((midi as f64 - 69.0) / 12.0);
-    let count = (duration * sample_rate as f64).ceil() as usize;
-    let mut samples = Vec::with_capacity(count);
-    for i in 0..count {
-        let t = i as f64 / sample_rate as f64;
+    for (index, sample) in output.iter_mut().enumerate() {
+        let t = (first + index) as f64 / sample_rate as f64;
         let envelope = (t / 0.03).min(1.0).min(((duration - t) / 0.05).max(0.0));
         let mut value = 0.0;
         for harmonic in 1..=32 {
@@ -75,16 +73,22 @@ pub fn vowel_note(midi: u8, lyric: &str, duration: f64, sample_rate: u32) -> Aud
             let amplitude = (0.08 + resonance(f1) + 0.7 * resonance(f2)) / harmonic as f64;
             value += (std::f64::consts::TAU * hz * t).sin() * amplitude;
         }
-        samples.push((value * envelope * 0.24) as f32);
+        *sample = (value * envelope * 0.24) as f32;
     }
-    Audio { sample_rate, channels: 1, samples }
 }
 
+#[cfg(test)]
 pub fn instrument_note(kind: &str, midi: u8, lyric: &str, duration: f64, rate: u32) -> Audio {
-    if kind == "vocal" || kind.is_empty() { return vowel_note(midi, lyric, duration, rate); }
+    let mut samples = vec![0.0; (duration * rate as f64).ceil() as usize];
+    fill_instrument(kind, midi, lyric, duration, rate, 0, &mut samples);
+    Audio { sample_rate: rate, channels: 1, samples }
+}
+
+pub fn fill_instrument(kind: &str, midi: u8, lyric: &str, duration: f64, rate: u32, first: usize, output: &mut [f32]) {
+    if kind == "vocal" || kind.is_empty() { return fill_vowel(midi, lyric, duration, rate, first, output); }
     let frequency = 440.0 * 2.0_f64.powf((midi as f64 - 69.0) / 12.0);
-    let samples = (0..(duration * rate as f64).ceil() as usize).map(|i| {
-        let t = i as f64 / rate as f64;
+    for (index, sample) in output.iter_mut().enumerate() {
+        let t = (first + index) as f64 / rate as f64;
         let phase = std::f64::consts::TAU * frequency * t;
         let attack = if kind == "synth" { 0.08 } else { 0.005 };
         let envelope = (t / attack).min(1.0) * ((duration - t) / 0.03).clamp(0.0, 1.0);
@@ -100,9 +104,8 @@ pub fn instrument_note(kind: &str, midi: u8, lyric: &str, duration: f64, rate: u
             };
             signal += (phase * h as f64).sin() * weight * (-t * decay).exp();
         }
-        (signal * envelope * 0.25) as f32
-    }).collect();
-    Audio { sample_rate: rate, channels: 1, samples }
+        *sample = (signal * envelope * 0.25) as f32;
+    }
 }
 
 pub fn read_wav(path: &Path) -> Result<Audio, String> {
@@ -180,38 +183,16 @@ pub fn parse_wav(bytes: &[u8]) -> Result<Audio, String> {
 }
 
 pub fn write_wav(path: &Path, audio: &Audio, bits: u16) -> Result<(), String> {
-    if bits != 16 && bits != 24 {
-        return Err("Unsupported output bit depth (16 or 24)".into());
+    let channels = usize::from(audio.channels);
+    if channels == 0 || audio.samples.len() % channels != 0 {
+        return Err("Incomplete PCM frame".into());
     }
-    let bytes_per_sample = (bits / 8) as u32;
-    let data_len = audio.samples.len() as u32 * bytes_per_sample;
-    let mut out = Vec::with_capacity(44 + data_len as usize);
-    out.extend_from_slice(b"RIFF");
-    out.extend_from_slice(&(36 + data_len).to_le_bytes());
-    out.extend_from_slice(b"WAVEfmt ");
-    out.extend_from_slice(&16u32.to_le_bytes());
-    out.extend_from_slice(&1u16.to_le_bytes());
-    out.extend_from_slice(&audio.channels.to_le_bytes());
-    out.extend_from_slice(&audio.sample_rate.to_le_bytes());
-    out.extend_from_slice(&(audio.sample_rate * audio.channels as u32 * bytes_per_sample).to_le_bytes());
-    out.extend_from_slice(&(audio.channels * bits / 8).to_le_bytes());
-    out.extend_from_slice(&bits.to_le_bytes());
-    out.extend_from_slice(b"data");
-    out.extend_from_slice(&data_len.to_le_bytes());
-    for &sample in &audio.samples {
-        let v = sample.clamp(-1.0, 1.0);
-        if bits == 16 {
-            out.extend_from_slice(&((v * 32767.0).round() as i16).to_le_bytes());
-        } else {
-            let i = (v * 8_388_607.0).round() as i32;
-            out.extend_from_slice(&i.to_le_bytes()[0..3]);
-        }
-    }
-    std::fs::write(path, out).map_err(|e| format!("Cannot write {}: {e}", path.display()))
+    crate::wav_output::write(path, audio.sample_rate, audio.channels, bits, audio.samples.len() / channels,
+        |output| output.samples(&audio.samples))
 }
 
 /// Equal-power pan law: pan -1 is hard left, 0 is centre, +1 is hard right.
-fn pan_gains(volume: f32, pan: f32) -> (f32, f32) {
+pub(crate) fn pan_gains(volume: f32, pan: f32) -> (f32, f32) {
     let angle = (pan.clamp(-1.0, 1.0) + 1.0) * FRAC_PI_4;
     (angle.cos() * volume, angle.sin() * volume)
 }
@@ -586,8 +567,8 @@ mod tests {
 
     #[test]
     fn vowel_note_has_expected_duration_and_changes_with_vowel() {
-        let a = vowel_note(69, "a", 0.1, 22050);
-        let i = vowel_note(69, "i", 0.1, 22050);
+        let a = instrument_note("vocal", 69, "a", 0.1, 22050);
+        let i = instrument_note("vocal", 69, "i", 0.1, 22050);
         assert_eq!(a.samples.len(), 2205);
         assert!(a.samples.iter().any(|s| s.abs() > 0.001));
         assert_ne!(a.samples, i.samples);

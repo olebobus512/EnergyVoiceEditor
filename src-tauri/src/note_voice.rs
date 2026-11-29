@@ -33,16 +33,36 @@ impl<'a> NoteVoice<'a> {
         {
             return Err("Invalid note pitch, duration, sample rate, velocity or lyric".into());
         }
-        let mut pcm = match self {
-            Self::Builtin(kind) => audio::instrument_note(kind, midi, lyric, seconds, rate),
-            Self::Preset(preset) => preset.render(midi, seconds, rate),
-        };
+        let mut samples = vec![0.0; (seconds * f64::from(rate)).ceil() as usize];
+        self.fill(midi, lyric, seconds, rate, velocity, 0, &mut samples);
+        Ok(audio::Audio {
+            sample_rate: rate,
+            channels: 1,
+            samples,
+        })
+    }
+
+    pub fn fill(
+        &self,
+        midi: u8,
+        lyric: &str,
+        seconds: f64,
+        rate: u32,
+        velocity: f32,
+        first: usize,
+        samples: &mut [f32],
+    ) {
+        match self {
+            Self::Builtin(kind) => {
+                audio::fill_instrument(kind, midi, lyric, seconds, rate, first, samples)
+            }
+            Self::Preset(preset) => preset.fill(midi, seconds, rate, first, samples),
+        }
         if velocity != 1.0 {
-            for sample in &mut pcm.samples {
+            for sample in samples {
                 *sample *= velocity;
             }
         }
-        Ok(pcm)
     }
 }
 
