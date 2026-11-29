@@ -334,6 +334,19 @@ test("clips added at the same playhead stay adjacent and cannot be dragged into 
   await page.mouse.move(b.x + b.width / 2 - 20, b.y + b.height / 2, {steps:5});
   await page.mouse.up();
   expect((await second.boundingBox())!.x).toBeCloseTo(a.x + a.width, 0);
+  const lanes = page.locator(".lane");
+  const count = await lanes.count();
+  const bottom = (await lanes.last().boundingBox())!;
+  const clip = (await second.boundingBox())!;
+  await page.mouse.move(clip.x + 8, clip.y + 8);
+  await page.mouse.down();
+  await page.mouse.move(clip.x + 8, bottom.y + bottom.height + 12, {steps:5});
+  await page.mouse.up();
+  await expect(lanes).toHaveCount(count + 1);
+  await expect(lanes.last()).toContainText("Second take");
+  await page.keyboard.press("Control+z");
+  await expect(lanes).toHaveCount(count);
+  await expect(second).toBeVisible();
 });
 
 test("clip follows the pointer continuously and commits to the beat at two zoom levels", async ({page}) => {

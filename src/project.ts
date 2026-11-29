@@ -217,8 +217,8 @@ export function newId(): string {
   return crypto.randomUUID();
 }
 
-export function addTrack(type: TrackType, name: string, voiceId?: string): string {
-  const track: Track = {
+export function createTrack(type: TrackType, name: string, voiceId?: string): Track {
+  return {
     id: newId(),
     type,
     name,
@@ -231,6 +231,10 @@ export function addTrack(type: TrackType, name: string, voiceId?: string): strin
     solo: false,
     clips: [],
   };
+}
+
+export function addTrack(type: TrackType, name: string, voiceId?: string): string {
+  const track = createTrack(type, name, voiceId);
   mutate(() => doc.project.tracks.push(track));
   doc.selectedTrack = track.id;
   return track.id;

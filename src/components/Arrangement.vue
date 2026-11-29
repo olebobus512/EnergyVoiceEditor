@@ -6,6 +6,7 @@ import {
   acceptsClips,
   beginChange,
   clipDuration,
+  createTrack,
   doc,
   fitClipOffset,
   moveTrackTo,
@@ -364,7 +365,11 @@ function updateDrag(event: PointerEvent) {
     dragUi.active = true;
     dragUi.ids = drag.ids;
   }
-  const delta = validDelta(drag, trackIndexAt(event.clientY));
+  const bounds = timelineEl.value!.getBoundingClientRect();
+  const belowTracks = event.clientY >= lanesEl.value!.getBoundingClientRect().top + totalHeight.value
+    && event.clientY < bounds.bottom && event.clientX >= bounds.left && event.clientX < bounds.right;
+  const singleLane = drag.ids.every(id => trackIndexOfClip(id) === drag!.leadIndex);
+  const delta = belowTracks && singleLane ? tracks.value.length - drag.leadIndex : validDelta(drag, trackIndexAt(event.clientY));
   const moving = new Set(drag.ids);
   const occupied = tracks.value.map(track => track.clips.filter(clip => !moving.has(clip.id)));
   const lead = findClip(drag.leadId);
@@ -373,7 +378,7 @@ function updateDrag(event: PointerEvent) {
     const lowest = Math.min(...drag.origins.values());
     const pairs = [...drag.origins].flatMap(([id, start]) => {
       const clip = findClip(id);
-      const destination = occupied[trackIndexOfClip(id) + delta];
+      const destination = occupied[trackIndexOfClip(id) + delta] ?? [];
       return clip && destination ? [{ start, duration: clipDuration(clip), occupied: destination }] : [];
     });
     const pointerOffset = dx / props.pxPerSec;
@@ -387,7 +392,7 @@ function updateDrag(event: PointerEvent) {
     dragUi.dropX = (leadOrigin + offset) * props.pxPerSec;
   }
   dragUi.targetIndex = drag.leadIndex + delta;
-  dragUi.dy = tops.value[dragUi.targetIndex] - tops.value[drag.leadIndex];
+  dragUi.dy = (tops.value[dragUi.targetIndex] ?? totalHeight.value) - tops.value[drag.leadIndex];
 }
 
 function onClipUp(event: PointerEvent) {
@@ -400,6 +405,7 @@ function onClipUp(event: PointerEvent) {
   drag = null;
   const delta = dragUi.active ? dragUi.targetIndex - state.leadIndex : 0;
   const offset = dragUi.offset;
+  const append = dragUi.targetIndex === tracks.value.length;
   dragUi.offset = 0;
   dragUi.active = false;
   dragUi.ids = [];
@@ -417,15 +423,19 @@ function onClipUp(event: PointerEvent) {
   }
   if (delta !== 0) {
     const moves = state.ids.map((id) => ({ id, from: trackIndexOfClip(id) }));
+    if (append) {
+      doc.project.tracks.push(createTrack("audio", t("trackAudio") + " " + (tracks.value.length + 1)));
+    }
+    const appendedTrack = append ? doc.project.tracks[tracks.value.length - 1] : undefined;
     for (const move of moves) {
       const source = doc.project.tracks[move.from];
-      const target = doc.project.tracks[move.from + delta];
+      const target = appendedTrack ?? doc.project.tracks[move.from + delta];
       const clip = source?.clips.find((item) => item.id === move.id);
       if (!source || !target || !clip) continue;
       source.clips = source.clips.filter((item) => item.id !== move.id);
       target.clips.push(clip);
     }
-    const leadTrack = doc.project.tracks[state.leadIndex + delta];
+    const leadTrack = appendedTrack ?? doc.project.tracks[state.leadIndex + delta];
     if (leadTrack) doc.selectedTrack = leadTrack.id;
   }
 }
