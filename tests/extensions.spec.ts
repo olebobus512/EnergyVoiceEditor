@@ -299,6 +299,21 @@ test("transport fits the minimum supported window", async ({page}) => {
   expect(bounds).not.toBeNull();
   expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(1280);
   await expect(page.getByRole("button",{name:"Speech synthesis",exact:true})).toBeVisible();
+  await settingsItem(page, "Preferences");
+  await page.getByRole("dialog").getByRole("button", {name: "Русский", exact: true}).click();
+  await page.getByRole("dialog").getByRole("button", {name: "Save", exact: true}).click();
+  const fx = page.getByRole("button", { name: "Эффекты мастера", exact: true });
+  for (const width of [1280, 1600, 1920]) {
+    await page.setViewportSize({width, height: 720});
+    const slider = await page.locator(".master-volume-box").boundingBox();
+    const button = await fx.boundingBox();
+    expect(button!.x).toBeGreaterThanOrEqual(slider!.x + slider!.width + 8);
+    const exportBounds = await page.getByRole("button", {name: "Экспорт", exact: true}).boundingBox();
+    expect(exportBounds!.x + exportBounds!.width).toBeLessThanOrEqual(width);
+  }
+  await fx.click();
+  await expect(fx).toHaveAttribute("aria-expanded", "true");
+  await expect(page.getByRole("complementary", { name: "Эффекты мастера" })).toBeVisible();
 });
 
 test("clips added at the same playhead stay adjacent and cannot be dragged into one another", async ({page}) => {

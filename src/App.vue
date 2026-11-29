@@ -587,7 +587,7 @@ function crossfadePreview(old: HTMLAudioElement, url: string, next: HTMLAudioEle
   const timeout = window.setTimeout(cleanup, 90);
   endPreviewFade = cleanup;
   const fade = (now: number) => {
-    const progress = Math.min(1, (now - start) / 45);
+    const progress = Math.max(0, Math.min(1, (now - start) / 45));
     if (audio === next) {
       old.volume = 1 - progress;
       next.volume = progress;
@@ -1338,6 +1338,8 @@ onUnmounted(() => {
             @input="onMasterVolumeChange"
           />
         </div>
+      </div>
+      <div class="master-effects-action">
         <button class="transport-btn icon" :class="{ active: hasActiveEffects(doc.project.masterEffects), 'fx-bypassed': doc.project.masterEffects?.bypass }"
           :aria-label="t('fxMaster')" :title="t('fxMaster')" :aria-expanded="fxTarget === 'master'" @click="openMasterEffects">FX</button>
       </div>
@@ -1631,6 +1633,12 @@ body {
   flex-direction: column;
   gap: 4px;
   width: 110px;
+}
+
+.master-effects-action {
+  flex: none;
+  padding-inline-start: clamp(8px, calc(6vw - 70px), 44px);
+  border-inline-start: 1px solid var(--bar);
 }
 
 .master-label {
