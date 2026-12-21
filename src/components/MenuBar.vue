@@ -347,7 +347,7 @@ onUnmounted(() => {
 
 .dropdown.submenu {
   top: -6px;
-  left: calc(100% + 4px);
+  inset-inline-start: calc(100% + 4px);
   min-width: 204px;
 }
 

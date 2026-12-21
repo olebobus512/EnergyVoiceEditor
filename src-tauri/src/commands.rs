@@ -299,10 +299,17 @@ fn waveform_cache() -> &'static Mutex<std::collections::HashMap<WaveformCacheKey
 }
 
 #[tauri::command]
-pub async fn audio_waveform(path: String) -> CmdResult<Waveform> {
+pub async fn audio_waveform(app: AppHandle, path: String) -> CmdResult<Waveform> {
     if !path.to_lowercase().ends_with(".wav") {
         return Err("Only WAV files are supported".into());
     }
+    let cache_limit = app
+        .path()
+        .app_config_dir()
+        .ok()
+        .and_then(|d| settings::load_from(&d.join("settings.json")).ok())
+        .map(|s| s.performance.waveform_cache_limit as usize)
+        .unwrap_or(256);
     tauri::async_runtime::spawn_blocking(move || {
         let p = Path::new(&path);
         let canon = p.canonicalize().unwrap_or_else(|_| p.to_path_buf());
@@ -343,7 +350,7 @@ pub async fn audio_waveform(path: String) -> CmdResult<Waveform> {
         let waveform = Waveform { duration_sec: audio.duration_sec(), peaks };
         if let Some(key) = cache_key {
             if let Ok(mut cache) = waveform_cache().lock() {
-                if cache.len() > 256 {
+                if cache.len() > cache_limit {
                     cache.clear();
                 }
                 cache.insert(key, waveform.clone());
@@ -612,6 +619,237 @@ pub fn shutdown_worker(state: &WorkerState) {
 
 /// Quits the application. Closing the window is not enough on its own: the window API needs extra permissions,
 /// while this goes through the normal exit path, which stops the Python worker and the console shell.
+pub fn voices_dir_path(app: &AppHandle) -> Option<PathBuf> {
+    if let Ok(env_dir) = std::env::var("ENERGY_VOICES_DIR") {
+        let p = PathBuf::from(env_dir);
+        if !p.as_os_str().is_empty() { return Some(p); }
+    }
+    if cfg!(debug_assertions) {
+        Some(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../engines/python-runtime/voices"))
+    } else {
+        app.path().app_data_dir().ok().map(|d| d.join("voices"))
+    }
+}
+
+fn dir_size_bytes(dir: &Path) -> u64 {
+    let mut total = 0u64;
+    let Ok(entries) = std::fs::read_dir(dir) else { return 0; };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.is_file() {
+            total += entry.metadata().map(|m| m.len()).unwrap_or(0);
+        } else if path.is_dir() {
+            total += dir_size_bytes(&path);
+        }
+    }
+    total
+}
+
+fn clear_dir_files(dir: &Path) -> (usize, u64) {
+    let mut removed = 0usize;
+    let mut freed = 0u64;
+    let Ok(entries) = std::fs::read_dir(dir) else { return (0, 0); };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.is_file() {
+            let len = entry.metadata().map(|m| m.len()).unwrap_or(0);
+            if std::fs::remove_file(&path).is_ok() {
+                removed += 1;
+                freed += len;
+            }
+        }
+    }
+    (removed, freed)
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StorageStats {
+    pub renders_cache_bytes: u64,
+    pub singing_cache_bytes: u64,
+    pub speech_generated_bytes: u64,
+    pub elevenlabs_cache_bytes: u64,
+    pub autosave_bytes: u64,
+    pub total_cache_bytes: u64,
+    pub config_dir: String,
+    pub data_dir: String,
+    pub voices_dir: String,
+    pub voicebanks_dir: String,
+    pub cpu_cores: usize,
+    pub memory_rss_mb: Option<f64>,
+}
+
+#[cfg(windows)]
+fn current_rss_mb() -> Option<f64> {
+    #[repr(C)]
+    struct ProcessMemoryCounters {
+        cb: u32,
+        page_fault_count: u32,
+        peak_working_set_size: usize,
+        working_set_size: usize,
+        quota_peak_paged_pool_usage: usize,
+        quota_paged_pool_usage: usize,
+        quota_peak_non_paged_pool_usage: usize,
+        quota_non_paged_pool_usage: usize,
+        pagefile_usage: usize,
+        peak_pagefile_usage: usize,
+    }
+    unsafe extern "system" {
+        fn GetCurrentProcess() -> isize;
+        fn K32GetProcessMemoryInfo(process: isize, counters: *mut ProcessMemoryCounters, cb: u32) -> i32;
+    }
+    unsafe {
+        let mut c = std::mem::zeroed::<ProcessMemoryCounters>();
+        c.cb = std::mem::size_of::<ProcessMemoryCounters>() as u32;
+        if K32GetProcessMemoryInfo(GetCurrentProcess(), &mut c, c.cb) != 0 {
+            Some(c.working_set_size as f64 / (1024.0 * 1024.0))
+        } else {
+            None
+        }
+    }
+}
+
+#[cfg(not(windows))]
+fn current_rss_mb() -> Option<f64> { None }
+
+#[tauri::command]
+pub async fn get_storage_stats(app: AppHandle) -> CmdResult<StorageStats> {
+    let config_dir = app.path().app_config_dir().map_err(|e| e.to_string())?;
+    let data_dir = app.path().app_data_dir().map_err(|e| e.to_string())?;
+    let voices = voices_dir_path(&app).unwrap_or_else(|| data_dir.join("voices"));
+    let voicebanks = data_dir.join("voicebanks");
+    tauri::async_runtime::spawn_blocking(move || {
+        let generated = data_dir.join("generated");
+        let renders = dir_size_bytes(&generated.join("renders"));
+        let singing = dir_size_bytes(&generated.join("singing"));
+        let el = dir_size_bytes(&generated.join("elevenlabs-cache"));
+        let speech = generated
+            .read_dir()
+            .map(|entries| {
+                entries
+                    .flatten()
+                    .filter(|e| e.path().is_file())
+                    .map(|e| e.metadata().map(|m| m.len()).unwrap_or(0))
+                    .sum::<u64>()
+            })
+            .unwrap_or(0);
+        let autosave = std::fs::metadata(data_dir.join("autosave.json")).map(|m| m.len()).unwrap_or(0);
+        let total = renders + singing + el + speech + autosave;
+        let cpu_cores = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4);
+        Ok(StorageStats {
+            renders_cache_bytes: renders,
+            singing_cache_bytes: singing,
+            speech_generated_bytes: speech,
+            elevenlabs_cache_bytes: el,
+            autosave_bytes: autosave,
+            total_cache_bytes: total,
+            config_dir: config_dir.to_string_lossy().into_owned(),
+            data_dir: data_dir.to_string_lossy().into_owned(),
+            voices_dir: voices.to_string_lossy().into_owned(),
+            voicebanks_dir: voicebanks.to_string_lossy().into_owned(),
+            cpu_cores,
+            memory_rss_mb: current_rss_mb(),
+        })
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ClearCachesResult {
+    pub removed_files: usize,
+    pub freed_bytes: u64,
+}
+
+#[tauri::command]
+pub async fn clear_app_caches(app: AppHandle) -> CmdResult<ClearCachesResult> {
+    let generated = app.path().app_data_dir().map_err(|e| e.to_string())?.join("generated");
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut removed_files = 0usize;
+        let mut freed_bytes = 0u64;
+        for sub in ["renders", "singing", "elevenlabs-cache"] {
+            let (r, f) = clear_dir_files(&generated.join(sub));
+            removed_files += r;
+            freed_bytes += f;
+        }
+        if let Ok(mut cache) = waveform_cache().lock() {
+            cache.clear();
+        }
+        Ok(ClearCachesResult { removed_files, freed_bytes })
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UpdateCheckResult {
+    pub current_version: String,
+    pub latest_version: Option<String>,
+    pub update_available: bool,
+    pub release_url: String,
+    pub message: String,
+}
+
+#[tauri::command]
+pub async fn check_for_updates(app: AppHandle) -> CmdResult<UpdateCheckResult> {
+    let current_version = app.package_info().version.to_string();
+    let allowed = app
+        .path()
+        .app_config_dir()
+        .ok()
+        .and_then(|d| settings::load_from(&d.join("settings.json")).ok())
+        .map(|s| s.privacy.allow_update_checks)
+        .unwrap_or(false);
+    if !allowed {
+        return Err("UPDATE_CHECKS_DISABLED: Enable update checks in Privacy settings first.".into());
+    }
+    tauri::async_runtime::spawn_blocking(move || {
+        let fallback_url = "https://github.com/olebobus512/EnergyVoiceEditor/releases".to_string();
+        let client = reqwest::blocking::Client::builder()
+            .timeout(Duration::from_secs(8))
+            .user_agent(format!("EnergyVoiceEditor/{current_version}"))
+            .build()
+            .map_err(|e| e.to_string())?;
+        let resp = client
+            .get("https://api.github.com/repos/olebobus512/EnergyVoiceEditor/releases/latest")
+            .send()
+            .map_err(|e| format!("Network error checking updates: {e}"))?;
+        if resp.status().as_u16() == 404 {
+            return Ok(UpdateCheckResult {
+                current_version,
+                latest_version: None,
+                update_available: false,
+                release_url: fallback_url,
+                message: "No published GitHub releases found yet.".into(),
+            });
+        }
+        if !resp.status().is_success() {
+            return Err(format!("GitHub API returned HTTP {}", resp.status().as_u16()));
+        }
+        let raw = resp.bytes().map_err(|e| e.to_string())?;
+        let body: Value = serde_json::from_slice(&raw).map_err(|e| e.to_string())?;
+        let tag = body["tag_name"].as_str().map(|s| s.trim_start_matches('v').to_string());
+        let url = body["html_url"].as_str().map(String::from).unwrap_or(fallback_url);
+        let update_available = tag.as_deref().is_some_and(|latest| latest != current_version);
+        let message = match &tag {
+            Some(latest) if update_available => format!("Update available: v{latest}"),
+            Some(latest) => format!("You are up to date (v{latest})."),
+            None => "Could not determine latest version.".into(),
+        };
+        Ok(UpdateCheckResult {
+            current_version,
+            latest_version: tag,
+            update_available,
+            release_url: url,
+            message,
+        })
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
 #[tauri::command]
 pub fn exit_app(app: AppHandle) {
     app.exit(0);

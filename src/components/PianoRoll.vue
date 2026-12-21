@@ -23,6 +23,7 @@ import { instrumentPlugins } from "../extensions";
 import { previewTrackNote } from "../notePreview";
 import { PPQ, beatsToTicks, quantizeBeats, ticksToBeats } from "../timing";
 import { t } from "../i18n";
+import { settings } from "../settings";
 import M3Icon from "./M3Icon.vue";
 
 defineProps<{
@@ -40,10 +41,10 @@ function setInstrument(event: Event) {
   if (track) mutate(() => { track.instrument = (event.target as HTMLSelectElement).value as typeof instrumentKinds[number]; });
 }
 
-// Tool state
+// Tool state initialized from Settings
 const tool = ref<"select" | "draw" | "erase">("select");
-const snap = ref(true);
-const snapDivision = ref<number>(16); // 4 = 1/4, 8 = 1/8, 16 = 1/16, 32 = 1/32
+const snap = ref(settings.workspace.defaultSnap ?? true);
+const snapDivision = ref<number>(settings.workspace.snapDivision || 16); // 4 = 1/4, 8 = 1/8, 16 = 1/16, 32 = 1/32
 const snapOptions = [4, 8, 16, 32];
 
 // Zoom state
@@ -75,7 +76,11 @@ const laneScrollEl = ref<HTMLElement | null>(null);
 // Active clip & notes
 const activeClip = computed(() => getActiveClip());
 const activeTrack = computed(() => (activeClip.value ? trackOf(activeClip.value.id) : undefined) ?? selectedTrackObject() ?? doc.project.tracks[0]);
-const trackColor = computed(() => activeTrack.value?.color || "#ff5c7a");
+const trackColor = computed(() =>
+  settings.workspace.noteColorMode === "accent"
+    ? settings.theme.colors.accent
+    : activeTrack.value?.color || "#ff5c7a",
+);
 const notes = computed<Note[]>(() => activeClip.value?.notes ?? []);
 const selectedNote = computed(() => notes.value.find(note => note.id === doc.selectedNote));
 const selectedIdSet = computed(() => {

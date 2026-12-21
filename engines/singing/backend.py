@@ -63,12 +63,24 @@ def render(root, output, score):
     score = validate_score(score)
     emit("progress", progress=0.02, stage="verify")
     hashes = verify_assets(root)
+    requested_provider = os.environ.get("EVE_ONNX_PROVIDER", "cpu").strip().lower()
+    available_providers = ort.get_available_providers()
+    if requested_provider == "dml" and "DmlExecutionProvider" in available_providers:
+        active_providers = ["DmlExecutionProvider", "CPUExecutionProvider"]
+    else:
+        active_providers = ["CPUExecutionProvider"]
+    try:
+        onnx_threads = max(1, min(16, int(os.environ.get("EVE_ONNX_THREADS", "4"))))
+    except ValueError:
+        onnx_threads = 4
+    cache_enabled = os.environ.get("EVE_SINGING_CACHE", "1") != "0"
+
     hashes = {**hashes, "backend.py": file_hash(Path(__file__)), "score.py": file_hash(Path(__file__).with_name("score.py")),
-              "onnxruntime": ort.__version__, "numpy": np.__version__, "provider": "CPUExecutionProvider"}
+              "onnxruntime": ort.__version__, "numpy": np.__version__, "provider": active_providers[0]}
     key = cache_key(score, hashes)
     output.mkdir(parents=True, exist_ok=True)
     final, metadata = output / (key + ".wav"), output / (key + ".json")
-    if final.is_file() and metadata.is_file():
+    if cache_enabled and final.is_file() and metadata.is_file():
         try:
             result = json.loads(metadata.read_text(encoding="utf-8"))
             if result["sha256"] == file_hash(final):
@@ -130,12 +142,12 @@ def render(root, output, score):
     ort.set_seed(score["seed"])
     def session(path):
         options = ort.SessionOptions()
-        options.intra_op_num_threads = 4
+        options.intra_op_num_threads = onnx_threads
         options.inter_op_num_threads = 1
         options.log_severity_level = 3
         # Avoid expensive model rewrite/constant-folding at each cold start.
         options.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_BASIC
-        return ort.InferenceSession(str(path), options, providers=["CPUExecutionProvider"])
+        return ort.InferenceSession(str(path), options, providers=active_providers)
     def run(path, values):
         s = session(path)
         expected = {i.name for i in s.get_inputs()}

@@ -1,4 +1,5 @@
 import { settings } from "./settings";
+import { SETTINGS_EN, SETTINGS_LOCALES, type SettingsMessageKey } from "./i18nSettings";
 
 export type Locale = "en" | "ru" | "ja" | "zh" | "es" | "he";
 
@@ -708,9 +709,9 @@ const en = {
   singNoIssues: "No issues detected.",
 };
 
-export type MessageKey = keyof typeof en;
+export type MessageKey = keyof typeof en | SettingsMessageKey;
 
-const ru: Record<MessageKey, string> = {
+const ru: Record<keyof typeof en, string> = {
   fxMoveUp: "Переместить эффект вверх",
   fxMoveDown: "Переместить эффект вниз",
   fxExactLength: "Точная длина проекта",
@@ -2397,7 +2398,14 @@ const he: Partial<Record<MessageKey, string>> = {
   providers: "ספקים",
 };
 
-const messages: Record<Locale, Partial<Record<MessageKey, string>>> = { en, ru, ja, zh, es, he };
+const messages: Record<Locale, Partial<Record<MessageKey, string>>> = {
+  en: { ...en, ...SETTINGS_EN },
+  ru: { ...ru, ...SETTINGS_LOCALES.ru },
+  ja: { ...ja, ...SETTINGS_LOCALES.ja },
+  zh: { ...zh, ...SETTINGS_LOCALES.zh },
+  es: { ...es, ...SETTINGS_LOCALES.es },
+  he: { ...he, ...SETTINGS_LOCALES.he },
+};
 
 export function format(template: string, ...args: (string | number)[]): string {
   return template.replace(/\{(\d+)\}/g, (_, index) => String(args[Number(index)] ?? ""));
@@ -2405,5 +2413,5 @@ export function format(template: string, ...args: (string | number)[]): string {
 
 /** Translates a key for the currently selected language. Reads the reactive settings, so templates update on change. */
 export function t(key: MessageKey, ...args: (string | number)[]): string {
-  return format(messages[settings.language][key] ?? en[key], ...args);
+  return format(messages[settings.language][key] ?? messages.en[key] ?? key, ...args);
 }

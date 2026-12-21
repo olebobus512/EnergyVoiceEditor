@@ -138,8 +138,23 @@ fn write_pcm_s16le_to_wav(pcm: &[u8], out_path: &Path, rate: u32) -> Result<f64,
     Ok(frames as f64 / f64::from(rate))
 }
 
+fn ensure_cloud_allowed(app: &AppHandle) -> Result<(), String> {
+    let allowed = app
+        .path()
+        .app_config_dir()
+        .ok()
+        .and_then(|d| crate::settings::load_from(&d.join("settings.json")).ok())
+        .map(|s| s.privacy.allow_cloud_providers)
+        .unwrap_or(true);
+    if !allowed {
+        return Err("CLOUD_DISABLED: Cloud voice providers are disabled in Privacy settings.".into());
+    }
+    Ok(())
+}
+
 #[tauri::command]
-pub async fn elevenlabs_test_connection() -> Result<SubscriptionInfo, String> {
+pub async fn elevenlabs_test_connection(app: AppHandle) -> Result<SubscriptionInfo, String> {
+    ensure_cloud_allowed(&app)?;
     tauri::async_runtime::spawn_blocking(|| {
         let key = require_key()?;
         let client = http_client()?;
@@ -169,7 +184,8 @@ pub async fn elevenlabs_test_connection() -> Result<SubscriptionInfo, String> {
 }
 
 #[tauri::command]
-pub async fn elevenlabs_list_voices() -> Result<Vec<ElevenLabsVoice>, String> {
+pub async fn elevenlabs_list_voices(app: AppHandle) -> Result<Vec<ElevenLabsVoice>, String> {
+    ensure_cloud_allowed(&app)?;
     tauri::async_runtime::spawn_blocking(|| {
         let key = require_key()?;
         let client = http_client()?;
@@ -207,7 +223,8 @@ pub async fn elevenlabs_list_voices() -> Result<Vec<ElevenLabsVoice>, String> {
 }
 
 #[tauri::command]
-pub async fn elevenlabs_list_models() -> Result<Vec<ElevenLabsModel>, String> {
+pub async fn elevenlabs_list_models(app: AppHandle) -> Result<Vec<ElevenLabsModel>, String> {
+    ensure_cloud_allowed(&app)?;
     tauri::async_runtime::spawn_blocking(|| {
         let key = require_key()?;
         let client = http_client()?;
@@ -265,6 +282,7 @@ pub async fn elevenlabs_synthesize(
     state: State<'_, ElevenLabsState>,
     request: ElevenLabsSynthesisRequest,
 ) -> Result<ElevenLabsSynthesisResult, String> {
+    ensure_cloud_allowed(&app)?;
     let text = request.text.trim();
     if text.is_empty() {
         return Err("Text cannot be empty".into());
@@ -351,7 +369,8 @@ pub async fn elevenlabs_synthesize(
 }
 
 #[tauri::command]
-pub async fn elevenlabs_preview_voice(preview_url: String) -> Result<tauri::ipc::Response, String> {
+pub async fn elevenlabs_preview_voice(app: AppHandle, preview_url: String) -> Result<tauri::ipc::Response, String> {
+    ensure_cloud_allowed(&app)?;
     let url = preview_url.trim().to_string();
     if !url.starts_with("https://") {
         return Err("Invalid preview URL".into());

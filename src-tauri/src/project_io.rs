@@ -97,8 +97,8 @@ fn now_millis() -> u128 {
         .unwrap_or(0)
 }
 
-fn create_rolling_backup(target: &Path) {
-    if !target.is_file() {
+fn create_rolling_backup(target: &Path, max_backups: usize) {
+    if max_backups == 0 || !target.is_file() {
         return;
     }
     let Some(parent) = target.parent() else { return };
@@ -122,22 +122,33 @@ fn create_rolling_backup(target: &Path) {
         })
         .collect();
     matching.sort();
-    while matching.len() > MAX_BACKUPS {
+    while matching.len() > max_backups {
         let oldest = matching.remove(0);
         let _ = std::fs::remove_file(oldest);
     }
 }
 
-/// Writes to a temporary file first, so a failed write never replaces the previous project.
-#[tauri::command]
-pub fn save_project_file(path: String, content: String) -> Result<(), String> {
-    let target = project_path(&path)?;
+fn save_project_inner(path: &str, content: &str, max_backups: usize) -> Result<(), String> {
+    let target = project_path(path)?;
     if content.len() as u64 > MAX_PROJECT_BYTES {
         return Err("Project is too large to save".into());
     }
-    validate_document(&content)?;
-    create_rolling_backup(&target);
-    write_atomic(&target, &content)
+    validate_document(content)?;
+    create_rolling_backup(&target, max_backups);
+    write_atomic(&target, content)
+}
+
+/// Writes to a temporary file first, so a failed write never replaces the previous project.
+#[tauri::command]
+pub fn save_project_file(app: AppHandle, path: String, content: String) -> Result<(), String> {
+    let max_backups = app
+        .path()
+        .app_config_dir()
+        .ok()
+        .and_then(|d| crate::settings::load_from(&d.join("settings.json")).ok())
+        .map(|s| s.files.max_backups as usize)
+        .unwrap_or(MAX_BACKUPS);
+    save_project_inner(&path, &content, max_backups)
 }
 
 pub fn write_atomic(target: &Path, content: &str) -> Result<(), String> {
@@ -496,18 +507,18 @@ mod tests {
         let dir = temp_dir("velocity");
         let path = dir.join("keys.eveproj").to_string_lossy().into_owned();
         let source = include_str!("../../tests/fixtures/legacy-velocity.eveproj");
-        save_project_file(path.clone(), source.into()).unwrap();
+        save_project_inner(&path, source, MAX_BACKUPS).unwrap();
         let mut project: serde_json::Value = serde_json::from_str(source).unwrap();
         project["version"] = 2.into();
         for velocity in [serde_json::Value::Null, (-1.0).into(), 1.01.into()] {
             project["tracks"][0]["clips"][0]["notes"][0]["velocity"] = velocity;
-            assert!(save_project_file(path.clone(), project.to_string()).is_err());
+            assert!(save_project_inner(&path, &project.to_string(), MAX_BACKUPS).is_err());
             assert_eq!(open_project_file(path.clone()).unwrap(), source);
         }
         project["tracks"][0]["clips"][0]["notes"][0]["velocity"] = 0.5.into();
         project["future-extension"] = "keep".into();
         let saved = project.to_string();
-        save_project_file(path.clone(), saved.clone()).unwrap();
+        save_project_inner(&path, &saved, MAX_BACKUPS).unwrap();
         assert_eq!(open_project_file(path).unwrap(), saved);
         let _ = std::fs::remove_dir_all(dir);
     }
@@ -518,15 +529,15 @@ mod tests {
         let file = dir.join("song.eveproj");
         let path = file.to_string_lossy().into_owned();
         let v3 = r#"{"version":3,"name":"Test","sampleRate":48000,"tracks":[],"markers":[{"id":"m1","name":"Chorus","time":8.5}]}"#;
-        save_project_file(path.clone(), v3.into()).unwrap();
+        save_project_inner(&path, v3, MAX_BACKUPS).unwrap();
         assert_eq!(open_project_file(path.clone()).unwrap(), v3);
 
         let bad = r#"{"version":3,"name":"Test","sampleRate":48000,"tracks":[],"markers":[{"id":"m1","name":"Bad","time":-1.0}]}"#;
-        assert!(save_project_file(path.clone(), bad.into()).is_err());
+        assert!(save_project_inner(&path, bad, MAX_BACKUPS).is_err());
 
         for i in 0..5 {
             let content = format!(r#"{{"version":3,"name":"Save {i}","sampleRate":48000,"tracks":[]}}"#);
-            save_project_file(path.clone(), content).unwrap();
+            save_project_inner(&path, &content, MAX_BACKUPS).unwrap();
             std::thread::sleep(std::time::Duration::from_millis(5));
         }
         let backup_count = std::fs::read_dir(dir.join(".eve-backups")).unwrap().count();
@@ -581,7 +592,7 @@ mod tests {
         let dir = temp_dir("roundtrip");
         let file = dir.join("song.eveproj");
         let path = file.to_string_lossy().into_owned();
-        save_project_file(path.clone(), "{\"version\":1}".into()).unwrap();
+        save_project_inner(&path, "{\"version\":1}", MAX_BACKUPS).unwrap();
         assert_eq!(open_project_file(path).unwrap(), "{\"version\":1}");
         assert!(!dir.join(".song.eveproj.tmp").exists());
         let _ = std::fs::remove_dir_all(dir);
@@ -591,14 +602,15 @@ mod tests {
     fn rejects_wrong_extension_and_missing_folder() {
         let dir = temp_dir("bad");
         assert!(
-            save_project_file(
-                dir.join("x.txt").to_string_lossy().into_owned(),
-                "{}".into()
+            save_project_inner(
+                &dir.join("x.txt").to_string_lossy(),
+                "{}",
+                MAX_BACKUPS,
             )
             .is_err()
         );
         let missing = dir.join("nope").join("x.eveproj");
-        assert!(save_project_file(missing.to_string_lossy().into_owned(), "{}".into()).is_err());
+        assert!(save_project_inner(&missing.to_string_lossy(), "{}", MAX_BACKUPS).is_err());
         let _ = std::fs::remove_dir_all(dir);
     }
 }

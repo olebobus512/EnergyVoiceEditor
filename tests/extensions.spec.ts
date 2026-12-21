@@ -17,6 +17,19 @@ test.beforeEach(async ({ page }) => {
         if (command === "get_app_info") return { version:"test", engineRunning:false };
         if (command === "load_autosave" || command === "clear_autosave") return null;
         if (command === "list_audio_devices" || command === "plugin_list") return [];
+        if (command === "list_audio_environment") return { backend: "WASAPI", outputDevices: [{ name: "Speakers (Realtek)", isDefault: true, sampleRates: [44100, 48000], channels: [2] }], inputDevices: [{ name: "Microphone (USB)", isDefault: true, sampleRates: [48000], channels: [1] }] };
+        if (command === "test_audio_output") return "OK (48000 Hz)";
+        if (command === "get_voice_engines_status") return [
+          { id: "sapi", name: "Windows SAPI", kind: "local", category: "speech", status: "ready", detail: "Available (starts on demand)", voicesCount: null, path: null },
+          { id: "piper", name: "Piper ONNX", kind: "local", category: "speech", status: "missing_dependency", detail: "PIPER_RUNTIME_MISSING: install piper-tts in the speech worker's Python environment", voicesCount: 0, path: "C:/voices" },
+          { id: "diffsinger", name: "DiffSinger ONNX (Qixuan 2.7)", kind: "local", category: "singing", status: "ready", detail: "Verified model & venv ready", voicesCount: 1, path: "C:/singing" },
+          { id: "elevenlabs", name: "ElevenLabs Cloud TTS (BYOK)", kind: "cloud", category: "speech", status: "not_configured", detail: "Optional API key not configured", voicesCount: null, path: null },
+        ];
+        if (command === "singing_onnx_providers") return ["CPUExecutionProvider"];
+        if (command === "get_storage_stats") return { rendersCacheBytes: 1024, singingCacheBytes: 2048, speechGeneratedBytes: 4096, elevenlabsCacheBytes: 0, autosaveBytes: 512, totalCacheBytes: 7680, configDir: "C:/cfg", dataDir: "C:/data", voicesDir: "C:/voices", voicebanksDir: "C:/vb", cpuCores: 8, memoryRssMb: 64.2 };
+        if (command === "clear_app_caches") return { removedFiles: 3, freedBytes: 3072 };
+        if (command === "elevenlabs_has_api_key") return false;
+        if (command === "check_for_updates") return { currentVersion: "0.1.0", latestVersion: "0.1.0", updateAvailable: false, releaseUrl: "https://github.com/olebobus512/EnergyVoiceEditor/releases", message: "You are up to date (v0.1.0)." };
         if (command === "check_ffmpeg_available") return false;
         if (command === "list_voices") return [{id:"sapi:test",name:"Test speech voice",engine:"sapi",languages:["en-US"],supportsPitch:true}];
         if (command === "synthesize") return {path:"C:/generated/test.wav",durationSec:1.5,sampleRate:22050};
@@ -157,14 +170,17 @@ test("voice catalogue explains runtime and local import", async ({page}) => {
 test("simple settings keep color controls optional", async ({page}) => {
   await settingsItem(page, "Preferences");
   const dialog = page.getByRole("dialog");
-  await expect(dialog.getByRole("checkbox",{name:"Terminal"})).toBeVisible();
+  await dialog.getByRole("button", { name: "Appearance", exact: true }).click();
   await expect(dialog.locator('input[type=color]').first()).toBeHidden();
   await dialog.getByText("Customize colors").click();
   await expect(dialog.locator('input[type=color]').first()).toBeVisible();
+  await dialog.getByRole("button", { name: "Editor", exact: true }).click();
+  await expect(dialog.getByRole("checkbox",{name:"Terminal"})).toBeVisible();
   await dialog.getByRole("checkbox",{name:"Terminal"}).uncheck();
   await dialog.getByRole("button",{name:"Save",exact:true}).click();
   await expect(dialog).toBeHidden();
   await settingsItem(page, "Preferences");
+  await dialog.getByRole("button", { name: "Editor", exact: true }).click();
   await expect(dialog.getByRole("checkbox",{name:"Terminal"})).not.toBeChecked();
 });
 
@@ -496,4 +512,48 @@ test("singing studio full-line lyrics, vocal parameters, and model manager work 
   await expect(dialog.getByText("Python 3.12.8")).toBeVisible();
   await expect(dialog.getByText("17 / 17")).toBeVisible();
   await page.screenshot({path:"test-results/singing-models.png"});
+});
+
+test("settings center supports AMOLED preview, cursor spotlight toggle, and Cancel rollback", async ({page}) => {
+  await settingsItem(page, "Preferences");
+  const dialog = page.getByRole("dialog", { name: "Settings" });
+  await dialog.getByRole("button", { name: "Appearance", exact: true }).click();
+  await dialog.getByRole("button", { name: "AMOLED" }).click();
+  await expect.poll(() => page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue("--background").trim())).toBe("#000000");
+  await dialog.getByRole("checkbox", { name: /Cursor glass glow/ }).check();
+  await expect.poll(() => page.evaluate(() => document.documentElement.dataset.spotlight)).toBe("on");
+  await page.screenshot({ path: "test-results/settings-appearance.png" });
+  // Cancel rolls back live preview
+  await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
+  await expect.poll(() => page.evaluate(() => document.documentElement.dataset.spotlight)).toBe("off");
+  await expect.poll(() => page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue("--background").trim())).toBe("#101010");
+});
+
+test("settings center separates SAPI and Piper errors and tests audio output", async ({page}) => {
+  await settingsItem(page, "Preferences");
+  const dialog = page.getByRole("dialog", { name: "Settings" });
+  await dialog.getByRole("button", { name: "Audio & MIDI", exact: true }).click();
+  await expect(dialog.getByText("WASAPI")).toBeVisible();
+  await dialog.getByRole("button", { name: "Test output", exact: true }).click();
+  await expect(dialog.getByText("OK (48000 Hz)")).toBeVisible();
+  await dialog.getByRole("button", { name: "Voice Engines", exact: true }).click();
+  await expect(dialog.getByText("Windows SAPI")).toBeVisible();
+  await expect(dialog.getByText(/PIPER_RUNTIME_MISSING/)).toBeVisible();
+  await page.screenshot({ path: "test-results/settings-engines.png" });
+});
+
+test("settings center detects keyboard shortcut conflicts and switches Hebrew RTL", async ({page}) => {
+  await settingsItem(page, "Preferences");
+  const dialog = page.getByRole("dialog", { name: "Settings" });
+  await dialog.getByRole("button", { name: "Keyboard Shortcuts", exact: true }).click();
+  await dialog.locator(".shortcut-row").filter({ hasText: "Save" }).first().locator(".keycap-btn").click();
+  await page.keyboard.press("Control+o");
+  await expect(dialog.getByText(/Conflicts with:/).first()).toBeVisible();
+  await dialog.getByRole("button", { name: "Reset all shortcuts", exact: true }).click();
+  await expect(dialog.getByText(/Conflicts with:/)).toHaveCount(0);
+  // Switch to Hebrew and verify RTL dir
+  await dialog.getByRole("button", { name: "General", exact: true }).click();
+  await dialog.getByRole("button", { name: "עברית", exact: true }).click();
+  await expect.poll(() => page.evaluate(() => document.documentElement.dir)).toBe("rtl");
+  await page.screenshot({ path: "test-results/settings-he-rtl.png" });
 });

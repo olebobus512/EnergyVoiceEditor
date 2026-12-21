@@ -78,7 +78,7 @@ import {
 import { TRACK_PALETTE } from "./trackColors";
 import { logError, logInfo, logWarning } from "./logger";
 import { DEFAULT_WORKSPACE, applySettings, cloneSettings, loadSettings, persistSettings, settings } from "./settings";
-import { SHORTCUTS, dispatchShortcut, isTextInput, type ActionId } from "./shortcuts";
+import { SHORTCUTS, dispatchShortcut, getShortcut, isTextInput, setShortcutOverrides, type ActionId } from "./shortcuts";
 
 interface Voice {
   id: string;
@@ -939,7 +939,65 @@ function onTermResize(delta: number) {
   ws.terminalWidth = clampSize(ws.terminalWidth - delta, 200, window.innerWidth * 0.6);
 }
 
+const spotlightEnabled = computed(
+  () => settings.theme.cursorSpotlight && !settings.performance.lowPowerMode,
+);
+let spotlightRaf = 0;
+let spotlightX = -300;
+let spotlightY = -300;
+
+function onSpotlightMove(event: PointerEvent) {
+  spotlightX = event.clientX;
+  spotlightY = event.clientY;
+  if (spotlightRaf) return;
+  spotlightRaf = requestAnimationFrame(() => {
+    spotlightRaf = 0;
+    const root = document.documentElement;
+    root.style.setProperty("--cursor-x", `${spotlightX}px`);
+    root.style.setProperty("--cursor-y", `${spotlightY}px`);
+    root.style.setProperty("--spotlight-active", "1");
+  });
+}
+
+function onSpotlightLeave() {
+  document.documentElement.style.setProperty("--spotlight-active", "0");
+}
+
+watch(spotlightEnabled, (enabled) => {
+  if (enabled) {
+    window.addEventListener("pointermove", onSpotlightMove, { passive: true });
+    document.addEventListener("pointerleave", onSpotlightLeave);
+  } else {
+    window.removeEventListener("pointermove", onSpotlightMove);
+    document.removeEventListener("pointerleave", onSpotlightLeave);
+    if (spotlightRaf) {
+      cancelAnimationFrame(spotlightRaf);
+      spotlightRaf = 0;
+    }
+    document.documentElement.style.setProperty("--spotlight-active", "0");
+  }
+}, { immediate: true });
+
+function restartAutosaveTimer() {
+  window.clearInterval(autosaveTimer);
+  autosaveTimer = 0;
+  const sec = settings.files.autosaveIntervalSec;
+  if (!sec || sec <= 0) return;
+  autosaveTimer = window.setInterval(() => {
+    if (doc.dirty) {
+      void invoke("save_autosave", {
+        content: serializeProject(),
+        originalPath: doc.path,
+      }).catch(() => {});
+    }
+  }, sec * 1000);
+}
+
+watch(() => settings.files.autosaveIntervalSec, restartAutosaveTimer);
+watch(() => settings.shortcuts, (map) => setShortcutOverrides(map), { deep: true, immediate: true });
+
 function persistWorkspace() {
+  if (!settings.workspace.rememberLayout) return;
   persistSettings(cloneSettings(settings)).catch((error) => logError(t("saveFailed", errorText(error))));
 }
 
@@ -1057,7 +1115,7 @@ function runAction(id: ActionId) {
 
 function onKeydown(event: KeyboardEvent) {
   if (event.key === " " && event.target instanceof HTMLElement && event.target.closest(".fx-panel button, .fx-panel input, .fx-panel select, .fx-panel summary")) return;
-  dispatchShortcut(event, runAction);
+  dispatchShortcut(event, runAction, settings.shortcuts);
 }
 
 /* ---------- voices ---------- */
@@ -1292,8 +1350,8 @@ const menus = computed<MenuDef[]>(() => [
   {
     label: t("file"),
     items: [
-      { label: t("newProject"), shortcut: SHORTCUTS.newProject, action: newProject },
-      { label: t("openProject"), shortcut: SHORTCUTS.openProject, action: openProject },
+      { label: t("newProject"), shortcut: getShortcut("newProject", settings.shortcuts), action: newProject },
+      { label: t("openProject"), shortcut: getShortcut("openProject", settings.shortcuts), action: openProject },
       {
         label: t("openRecent"),
         submenu: settings.recentProjects.length
@@ -1301,8 +1359,8 @@ const menus = computed<MenuDef[]>(() => [
           : [{ label: t("msgRecentEmpty"), disabled: true }],
       },
       { separator: true },
-      { label: t("save"), shortcut: SHORTCUTS.save, action: saveProject },
-      { label: t("saveAs"), shortcut: SHORTCUTS.saveAs, action: saveAsProject },
+      { label: t("save"), shortcut: getShortcut("save", settings.shortcuts), action: saveProject },
+      { label: t("saveAs"), shortcut: getShortcut("saveAs", settings.shortcuts), action: saveAsProject },
       { separator: true },
       { label: t("importAudio"), action: importAudio },
       { label: t("midiImport"), action: importMidiGlobal },
@@ -1318,16 +1376,16 @@ const menus = computed<MenuDef[]>(() => [
   {
     label: t("edit"),
     items: [
-      { label: t("undo"), shortcut: SHORTCUTS.undo, disabled: !canUndo(), action: () => undo() },
-      { label: t("redo"), shortcut: SHORTCUTS.redo, disabled: !canRedo(), action: () => redo() },
+      { label: t("undo"), shortcut: getShortcut("undo", settings.shortcuts), disabled: !canUndo(), action: () => undo() },
+      { label: t("redo"), shortcut: getShortcut("redo", settings.shortcuts), disabled: !canRedo(), action: () => redo() },
       { separator: true },
-      { label: t("cut"), shortcut: SHORTCUTS.cut, action: cut },
-      { label: t("copy"), shortcut: SHORTCUTS.copy, action: copy },
-      { label: t("paste"), shortcut: SHORTCUTS.paste, action: paste },
-      { label: t("duplicate"), shortcut: SHORTCUTS.duplicate, action: duplicateSelected },
-      { label: t("delete"), shortcut: SHORTCUTS.delete, action: deleteSelected },
+      { label: t("cut"), shortcut: getShortcut("cut", settings.shortcuts), action: cut },
+      { label: t("copy"), shortcut: getShortcut("copy", settings.shortcuts), action: copy },
+      { label: t("paste"), shortcut: getShortcut("paste", settings.shortcuts), action: paste },
+      { label: t("duplicate"), shortcut: getShortcut("duplicate", settings.shortcuts), action: duplicateSelected },
+      { label: t("delete"), shortcut: getShortcut("delete", settings.shortcuts), action: deleteSelected },
       { separator: true },
-      { label: t("selectAll"), shortcut: SHORTCUTS.selectAll, action: selectAllClips },
+      { label: t("selectAll"), shortcut: getShortcut("selectAll", settings.shortcuts), action: selectAllClips },
       { separator: true },
       { label: t("keyboardShortcuts"), action: showShortcuts },
     ],
@@ -1420,42 +1478,48 @@ onMounted(async () => {
     logError(t("logError", errorText(error)));
   }
 
-  // Check for autosave crash recovery snapshot
-  try {
-    const recovery = await invoke<{ content: string; originalPath: string | null; savedAt: number } | null>("load_autosave");
-    if (recovery?.content) {
-      const choice = await ask<string>({
-        kind: "message",
-        title: t("recoveryTitle"),
-        message: t("recoveryMessage"),
-        buttons: [
-          { id: "restore", label: t("recoveryRestore"), primary: true },
-          { id: "discard", label: t("recoveryDiscard"), danger: true },
-        ],
-      });
-      if (choice === "restore") {
-        resetProject(parseProject(recovery.content), recovery.originalPath);
-      } else {
-        await invoke("clear_autosave");
+  // Check for autosave crash recovery snapshot (respecting settings)
+  let restoredFromAutosave = false;
+  if (settings.general.restoreAutosave) {
+    try {
+      const recovery = await invoke<{ content: string; originalPath: string | null; savedAt: number } | null>("load_autosave");
+      if (recovery?.content) {
+        const choice = await ask<string>({
+          kind: "message",
+          title: t("recoveryTitle"),
+          message: t("recoveryMessage"),
+          buttons: [
+            { id: "restore", label: t("recoveryRestore"), primary: true },
+            { id: "discard", label: t("recoveryDiscard"), danger: true },
+          ],
+        });
+        if (choice === "restore") {
+          resetProject(parseProject(recovery.content), recovery.originalPath);
+          restoredFromAutosave = true;
+        } else {
+          await invoke("clear_autosave");
+        }
       }
+    } catch {
+      // ignore autosave errors on startup
     }
-  } catch {
-    // ignore autosave errors on startup
   }
 
-  autosaveTimer = window.setInterval(() => {
-    if (doc.dirty) {
-      void invoke("save_autosave", {
-        content: serializeProject(),
-        originalPath: doc.path,
-      }).catch(() => {});
-    }
-  }, 60_000);
+  // Restore last project if enabled and nothing recovered from autosave
+  if (!restoredFromAutosave && settings.general.startupBehavior === "restoreLast" && settings.recentProjects.length > 0) {
+    const last = settings.recentProjects[0];
+    if (last) void loadProject(last);
+  }
+
+  restartAutosaveTimer();
 });
 
 onUnmounted(() => {
   window.removeEventListener("keydown", onKeydown);
   window.removeEventListener("contextmenu", onNativeContextMenu, true);
+  window.removeEventListener("pointermove", onSpotlightMove);
+  document.removeEventListener("pointerleave", onSpotlightLeave);
+  if (spotlightRaf) cancelAnimationFrame(spotlightRaf);
   window.clearTimeout(persistTimer);
   window.clearInterval(autosaveTimer);
   unlisteners.forEach((unlisten) => unlisten());
@@ -1696,7 +1760,19 @@ onUnmounted(() => {
     <DiagnosticsDialog v-if="showDiagnostics" @close="showDiagnostics = false" />
     <VoiceCatalog v-if="showVoiceCatalog" @close="showVoiceCatalog = false" @installed="refreshVoices" @singing="showVoiceCatalog = false; showSinging = true" />
     <ExtensionsDialog v-if="showExtensions" @close="showExtensions = false" />
-    <SettingsDialog v-if="showSettings" @close="showSettings = false" @saved="showSettings = false" />
+    <div v-if="spotlightEnabled" class="cursor-spotlight" aria-hidden="true"></div>
+    <SettingsDialog
+      v-if="showSettings"
+      @close="showSettings = false"
+      @saved="showSettings = false"
+      @open-voicebanks="showSettings = false; showVoicebanks = true"
+      @open-elevenlabs="showSettings = false; showElevenLabs = true"
+      @open-singing="showSettings = false; showSinging = true"
+      @open-catalog="showSettings = false; showVoiceCatalog = true"
+      @open-diagnostics="showSettings = false; showDiagnostics = true"
+      @open-extensions="showSettings = false; showExtensions = true"
+      @reset-workspace="resetWorkspace"
+    />
     <AppDialog v-if="dialog" :request="dialog.request" @done="dialog.resolve($event)" />
     <ContextMenu />
   </div>

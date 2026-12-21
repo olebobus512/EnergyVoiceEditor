@@ -3,11 +3,14 @@
    concept, light, ocean, and custom themes all adapt seamlessly. */
 
 :root {
-  /* Matte Frosted Glass surfaces — diffused translucency with tactile rim edges */
-  --m3-glass: color-mix(in srgb, var(--panel) 62%, transparent);
-  --m3-glass-strong: color-mix(in srgb, var(--panel) 78%, transparent);
+  /* Matte Frosted Glass surfaces — diffused translucency driven by settings */
+  --m3-panel-opacity: 68%;
+  --m3-panel-elevated-opacity: 82%;
+  --eve-font-size: 14px;
+  --m3-glass: color-mix(in srgb, var(--panel) var(--m3-panel-opacity), transparent);
+  --m3-glass-strong: color-mix(in srgb, var(--panel) var(--m3-panel-elevated-opacity), transparent);
   --m3-glass-subtle: color-mix(in srgb, var(--panel) 44%, transparent);
-  --m3-glass-elevated: color-mix(in srgb, var(--panel) 82%, var(--text) 3%);
+  --m3-glass-elevated: color-mix(in srgb, var(--panel) var(--m3-panel-elevated-opacity), var(--text) 3%);
   --m3-surface-recessed: color-mix(in srgb, var(--background) 52%, transparent);
   --m3-surface-control: color-mix(in srgb, var(--text) 7%, transparent);
   --m3-surface-control-hover: color-mix(in srgb, var(--text) 12%, transparent);
@@ -60,8 +63,59 @@
   --m3e-fast: cubic-bezier(0.2, 0, 0, 1);
 
   font-family: "Segoe UI Variable", "Segoe UI", "Inter", system-ui, -apple-system, sans-serif;
+  font-size: var(--eve-font-size);
   color: var(--text);
   background-color: var(--background);
+}
+
+/* Optional cursor frosted-glass spotlight (off by default in settings) */
+.cursor-spotlight {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 2;
+  opacity: var(--spotlight-active, 0);
+  transition: opacity 220ms ease;
+  background: radial-gradient(
+    240px circle at var(--cursor-x, -300px) var(--cursor-y, -300px),
+    color-mix(in srgb, white 5.5%, transparent),
+    transparent 72%
+  );
+}
+
+/* Disabled frosted glass fallback */
+:root[data-glass="off"] {
+  --m3-blur: 0px;
+  --m3-blur-dialog: 0px;
+  --m3-glass: var(--panel);
+  --m3-glass-strong: var(--panel);
+  --m3-glass-elevated: var(--panel);
+}
+
+/* Reduced motion / animations disabled */
+:root[data-reduced-motion="true"] *,
+:root[data-reduced-motion="true"] *::before,
+:root[data-reduced-motion="true"] *::after {
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.01ms !important;
+}
+
+/* Compact workspace density */
+:root[data-compact="true"] {
+  --m3-radius-panel: 14px;
+  --m3-radius-dialog: 20px;
+  --m3-radius-control: 9px;
+}
+
+/* RTL adjustments (Hebrew) */
+:root[dir="rtl"] .m3e-group > :first-child {
+  border-start-start-radius: var(--m3-radius-pill);
+  border-end-start-radius: var(--m3-radius-pill);
+}
+:root[dir="rtl"] .m3e-group > :last-child {
+  border-start-end-radius: var(--m3-radius-pill);
+  border-end-end-radius: var(--m3-radius-pill);
 }
 
 html,

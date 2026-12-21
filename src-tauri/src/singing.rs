@@ -62,6 +62,41 @@ pub fn singing_status_inner(app: &AppHandle) -> Option<bool> {
     Some(ready(&root) && script_ok)
 }
 
+pub fn singing_root_string(app: &AppHandle) -> Option<String> {
+    root(app).ok().map(|p| p.to_string_lossy().into_owned())
+}
+
+#[tauri::command]
+pub async fn singing_onnx_providers(app: AppHandle) -> Result<Vec<String>, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let root_path = root(&app).ok();
+        if let Some(root_dir) = root_path {
+            let py = python(&root_dir);
+            if py.is_file() {
+                let mut cmd = Command::new(&py);
+                cmd.args(["-c", "import json, onnxruntime as ort; print(json.dumps(ort.get_available_providers()))"]);
+                #[cfg(windows)]
+                {
+                    use std::os::windows::process::CommandExt;
+                    cmd.creation_flags(0x0800_0000);
+                }
+                if let Ok(out) = cmd.output() {
+                    if out.status.success() {
+                        if let Ok(list) = serde_json::from_slice::<Vec<String>>(&out.stdout) {
+                            if !list.is_empty() {
+                                return Ok(list);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        Ok(vec!["CPUExecutionProvider".into()])
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
 #[tauri::command]
 pub fn singing_status(app: AppHandle) -> Result<SingingStatus, String> {
     let root = root(&app)?;
@@ -645,6 +680,13 @@ pub async fn singing_render(app: AppHandle, state: State<'_, SingingState>, scor
         if active.is_some() { return Err("BUSY: one singing job is already running".into()); }
         *active = Some(job.clone());
     }
+    let perf = app
+        .path()
+        .app_config_dir()
+        .ok()
+        .and_then(|d| crate::settings::load_from(&d.join("settings.json")).ok())
+        .map(|s| s.performance)
+        .unwrap_or_default();
     let cleanup = Cleanup { slot, job: job.clone() };
     tauri::async_runtime::spawn_blocking(move || {
         let _cleanup = cleanup;
@@ -652,7 +694,11 @@ pub async fn singing_render(app: AppHandle, state: State<'_, SingingState>, scor
         std::fs::create_dir_all(&output).map_err(|e| e.to_string())?;
         let mut command = Command::new(python(&root));
         command.arg("-u").arg(&script).arg("--root").arg(&root).arg("--output").arg(&output)
-            .env("PYTHONUTF8", "1").stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
+            .env("PYTHONUTF8", "1")
+            .env("EVE_ONNX_THREADS", perf.onnx_threads.to_string())
+            .env("EVE_ONNX_PROVIDER", &perf.onnx_provider)
+            .env("EVE_SINGING_CACHE", if perf.singing_cache_enabled { "1" } else { "0" })
+            .stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
         #[cfg(windows)] { use std::os::windows::process::CommandExt; command.creation_flags(0x08000000); }
         let (mut stdin, stdout, stderr) = {
             let mut child_slot = job.child.lock().map_err(|e| e.to_string())?;

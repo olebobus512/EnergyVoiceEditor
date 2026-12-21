@@ -44,7 +44,16 @@ export type M3IconName =
   | "tune"
   | "reset"
   | "speakerOff"
-  | "folder";
+  | "folder"
+  | "palette"
+  | "audioWave"
+  | "shield"
+  | "info"
+  | "keyboard"
+  | "puzzle"
+  | "search"
+  | "bolt"
+  | "checkBadge";
 
 withDefaults(
   defineProps<{
@@ -243,6 +252,81 @@ withDefaults(
     <path
       v-else-if="name === 'folder'"
       d="M10 4H4c-1.1 0-1.99.9-1.99 2L2 18c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2h-8l-2-2z"
+    />
+    <path
+      v-else-if="name === 'palette'"
+      fill="none"
+      stroke="currentColor"
+      stroke-width="2"
+      stroke-linecap="round"
+      stroke-linejoin="round"
+      d="M12 3a9 9 0 1 0 0 18h1.5a2 2 0 0 0 1.5-3.3 1.8 1.8 0 0 1 1.4-3H18a3 3 0 0 0 3-3A9 9 0 0 0 12 3zM7.5 11h.01M9.5 7.5h.01M14.5 7.5h.01M16.5 11h.01"
+    />
+    <path
+      v-else-if="name === 'audioWave'"
+      fill="none"
+      stroke="currentColor"
+      stroke-width="2"
+      stroke-linecap="round"
+      d="M4 10v4M8 7v10M12 4v16M16 8v8M20 10v4"
+    />
+    <path
+      v-else-if="name === 'shield'"
+      fill="none"
+      stroke="currentColor"
+      stroke-width="2"
+      stroke-linejoin="round"
+      d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6l8-3z"
+    />
+    <path
+      v-else-if="name === 'info'"
+      fill="none"
+      stroke="currentColor"
+      stroke-width="2"
+      stroke-linecap="round"
+      d="M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 11v5M12 8h.01"
+    />
+    <path
+      v-else-if="name === 'keyboard'"
+      fill="none"
+      stroke="currentColor"
+      stroke-width="2"
+      stroke-linejoin="round"
+      stroke-linecap="round"
+      d="M3 6h18v12H3zM7 10h.01M11 10h.01M15 10h.01M17 10h.01M7 14h10"
+    />
+    <path
+      v-else-if="name === 'puzzle'"
+      fill="none"
+      stroke="currentColor"
+      stroke-width="2"
+      stroke-linejoin="round"
+      d="M10 4h4v3a2 2 0 1 0 4 0V4h2v6h-2a2 2 0 1 0 0 4h2v6h-6v-2a2 2 0 1 0-4 0v2H4v-6h2a2 2 0 1 0 0-4H4V4h6z"
+    />
+    <path
+      v-else-if="name === 'search'"
+      fill="none"
+      stroke="currentColor"
+      stroke-width="2"
+      stroke-linecap="round"
+      d="M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM20 20l-4-4"
+    />
+    <path
+      v-else-if="name === 'bolt'"
+      fill="none"
+      stroke="currentColor"
+      stroke-width="2"
+      stroke-linejoin="round"
+      d="M13 2L4 14h7l-1 8 10-12h-7l0-8z"
+    />
+    <path
+      v-else-if="name === 'checkBadge'"
+      fill="none"
+      stroke="currentColor"
+      stroke-width="2"
+      stroke-linecap="round"
+      stroke-linejoin="round"
+      d="M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM8.5 12.5l2.5 2.5 4.5-5"
     />
   </svg>
 </template>
