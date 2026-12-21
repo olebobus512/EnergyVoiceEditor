@@ -140,9 +140,12 @@ function dbLabel(gain: number): string {
   display: flex;
   flex-direction: column;
   height: 100%;
-  background: var(--panel);
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  border-radius: 8px;
+  background: var(--m3-glass);
+  backdrop-filter: blur(var(--m3-blur)) saturate(112%);
+  -webkit-backdrop-filter: blur(var(--m3-blur)) saturate(112%);
+  border: 1px solid var(--m3-outline-variant);
+  border-radius: var(--m3-radius-panel);
+  box-shadow: var(--m3-shadow-panel);
   overflow: hidden;
   color: var(--text);
 }
@@ -151,33 +154,36 @@ function dbLabel(gain: number): string {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 6px 12px;
-  background: var(--background);
-  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  padding: 8px 14px;
+  background: var(--m3-surface-recessed);
+  border-bottom: 1px solid var(--m3-outline-variant);
   flex: none;
 }
 
 .mixer-title {
   font-size: 12px;
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.6px;
-  color: var(--accent);
+  font-weight: 600;
+  color: var(--text);
 }
 
 .close-btn {
-  width: 22px;
-  height: 22px;
+  width: 24px;
+  height: 24px;
   border: none;
-  border-radius: 4px;
-  background: var(--button);
-  color: var(--text);
+  border-radius: var(--m3-radius-pill);
+  background: var(--m3-surface-control);
+  color: var(--m3-text-muted);
   cursor: pointer;
+}
+
+.close-btn:hover {
+  background: var(--m3-surface-control-hover);
+  color: var(--text);
 }
 
 .strips-scroll {
   display: flex;
-  gap: 2px;
+  gap: 6px;
   padding: 8px;
   flex: 1;
   overflow-x: auto;
@@ -186,16 +192,16 @@ function dbLabel(gain: number): string {
 }
 
 .strip {
-  width: 82px;
+  width: 84px;
   flex: none;
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: 6px;
-  padding: 6px 6px 8px;
-  background: var(--background);
-  border: 1px solid rgba(255, 255, 255, 0.06);
-  border-radius: 4px;
+  padding: 8px 7px;
+  background: var(--m3-surface-recessed);
+  border: 1px solid var(--m3-outline-variant);
+  border-radius: 12px;
   box-sizing: border-box;
 }
 

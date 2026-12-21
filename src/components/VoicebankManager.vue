@@ -374,12 +374,14 @@ onUnmounted(() => {
   height: min(640px, 90vh);
   display: flex;
   flex-direction: column;
-  background: var(--panel);
+  background: var(--m3-glass-elevated);
+  backdrop-filter: blur(var(--m3-blur-dialog)) saturate(118%);
+  -webkit-backdrop-filter: blur(var(--m3-blur-dialog)) saturate(118%);
   color: var(--text);
-  border: 1px solid var(--accent);
-  border-radius: 10px;
+  border: 1px solid var(--m3-outline);
+  border-radius: var(--m3-radius-dialog);
   overflow: hidden;
-  box-shadow: 0 16px 44px rgba(0, 0, 0, 0.55);
+  box-shadow: var(--m3-shadow-dialog);
   font-size: 13px;
 }
 
@@ -387,10 +389,11 @@ onUnmounted(() => {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 8px 12px;
-  background: var(--bar);
-  color: var(--bar-text);
-  font-size: 16px;
+  padding: 14px 20px;
+  background: transparent;
+  border-bottom: 1px solid var(--m3-outline-variant);
+  color: var(--text);
+  font-size: 17px;
   font-weight: 600;
 }
 

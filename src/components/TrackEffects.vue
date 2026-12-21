@@ -513,9 +513,14 @@ function meterScale(peak: number) {
   flex: 0 0 clamp(350px, 32vw, 450px);
   overflow: auto;
   padding: 14px;
+  margin-inline-start: 8px;
   color: var(--text);
-  background: var(--panel);
-  border-left: 1px solid var(--bar);
+  background: var(--m3-glass);
+  backdrop-filter: blur(var(--m3-blur)) saturate(112%);
+  -webkit-backdrop-filter: blur(var(--m3-blur)) saturate(112%);
+  border: 1px solid var(--m3-outline-variant);
+  border-radius: var(--m3-radius-panel);
+  box-shadow: var(--m3-shadow-panel);
   scrollbar-width: thin;
   font-size: 13px;
 }

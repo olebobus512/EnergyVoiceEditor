@@ -234,13 +234,14 @@ function pick(id: string) {
   max-height: calc(100vh - 40px);
   display: flex;
   flex-direction: column;
-  background: var(--panel);
+  background: var(--m3-glass-elevated);
+  backdrop-filter: blur(var(--m3-blur-dialog)) saturate(118%);
+  -webkit-backdrop-filter: blur(var(--m3-blur-dialog)) saturate(118%);
   color: var(--text);
-  border: 1px solid color-mix(in srgb, var(--text) 20%, transparent);
-  border-radius: 10px;
+  border: 1px solid var(--m3-outline);
+  border-radius: var(--m3-radius-dialog);
   overflow: hidden;
-  box-shadow: 0 16px 44px rgba(0, 0, 0, 0.55);
-  animation: dialog-in 0.14s ease-out;
+  box-shadow: var(--m3-shadow-dialog);
   font-size: 13px;
 }
 
@@ -248,10 +249,12 @@ function pick(id: string) {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  height: 34px;
-  padding: 0 12px;
-  background: var(--bar);
-  color: var(--bar-text);
+  height: 48px;
+  padding: 0 20px;
+  background: transparent;
+  border-bottom: 1px solid var(--m3-outline-variant);
+  color: var(--text);
+  font-size: 15px;
   font-weight: 600;
 }
 

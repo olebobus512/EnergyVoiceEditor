@@ -284,7 +284,6 @@ onUnmounted(() => {
     <section class="dialog" role="dialog" aria-modal="true" :aria-label="t('elTitle')">
       <header>
         <div>
-          <small>CLOUD TTS · BYOK</small>
           <h2>{{ t("elTitle") }}</h2>
         </div>
         <button class="btn" :disabled="busy" @click="emit('close')">{{ t("close") }}</button>
@@ -393,15 +392,14 @@ onUnmounted(() => {
 </template>
 
 <style scoped>
-.overlay { position: fixed; inset: 0; z-index: 1000; display: grid; place-items: center; background: color-mix(in srgb, var(--background) 80%, transparent); }
-.dialog { width: min(740px, 92vw); max-height: 88vh; overflow: auto; background: var(--panel); color: var(--text); border: 1px solid var(--bar); border-radius: 8px; }
-header { display: flex; align-items: center; justify-content: space-between; padding: 16px 22px; border-bottom: 1px solid var(--bar); }
-small { font-size: 10px; letter-spacing: 1.5px; color: var(--accent); }
-h2 { margin: 4px 0 0; font-size: 20px; }
-h3 { margin: 0 0 8px; font-size: 13px; text-transform: uppercase; letter-spacing: 0.5px; opacity: 0.85; }
-main { padding: 16px 22px 22px; display: flex; flex-direction: column; gap: 14px; }
-.notice { margin: 0; padding: 8px 12px; font-size: 12px; background: var(--background); border-left: 3px solid var(--accent); border-radius: 3px; opacity: 0.9; }
-.block { padding: 12px; background: var(--background); border: 1px solid rgba(255,255,255,0.06); border-radius: 6px; }
+.overlay { position: fixed; inset: 0; z-index: 1000; display: grid; place-items: center; background: color-mix(in srgb, var(--background) 68%, transparent); }
+.dialog { width: min(740px, 92vw); max-height: 88vh; overflow: auto; background: var(--m3-glass-elevated); backdrop-filter: blur(var(--m3-blur-dialog)) saturate(118%); -webkit-backdrop-filter: blur(var(--m3-blur-dialog)) saturate(118%); color: var(--text); border: 1px solid var(--m3-outline); border-radius: var(--m3-radius-dialog); box-shadow: var(--m3-shadow-dialog); }
+header { display: flex; align-items: center; justify-content: space-between; padding: 18px 24px; border-bottom: 1px solid var(--m3-outline-variant); }
+h2 { margin: 0; font-size: 20px; font-weight: 600; }
+h3 { margin: 0 0 8px; font-size: 12.5px; font-weight: 600; color: var(--m3-text-muted); }
+main { padding: 18px 24px 22px; display: flex; flex-direction: column; gap: 14px; }
+.notice { margin: 0; padding: 10px 14px; font-size: 12px; background: var(--m3-surface-recessed); border-left: 3px solid var(--accent); border-radius: 10px; color: var(--m3-text-muted); }
+.block { padding: 14px; background: var(--m3-surface-recessed); border: 1px solid var(--m3-outline-variant); border-radius: 14px; }
 .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
 .field { flex: 1; display: flex; flex-direction: column; gap: 6px; font-size: 12px; }
 .text-input, select { background: var(--button); color: var(--text); border: 1px solid var(--bar); border-radius: 4px; padding: 7px 10px; font-size: 12px; }
@@ -412,9 +410,10 @@ textarea { box-sizing: border-box; width: 100%; height: 110px; resize: vertical;
 .sliders label { display: flex; flex-direction: column; gap: 4px; }
 .sliders .check-row { flex-direction: row; align-items: center; gap: 8px; }
 input[type="range"], input[type="checkbox"] { accent-color: var(--accent); }
-.btn { background: var(--button); color: var(--button-text); border: 1px solid var(--bar); border-radius: 4px; padding: 7px 12px; font-size: 12px; cursor: pointer; }
+.btn { background: var(--m3-surface-control); color: var(--text); border: 1px solid var(--m3-outline-variant); border-radius: var(--m3-radius-pill); padding: 7px 14px; font: inherit; font-size: 12px; cursor: pointer; }
+.btn:hover:not(:disabled) { background: var(--m3-surface-control-hover); }
 .btn:disabled { opacity: 0.4; cursor: default; }
-.btn.primary { background: var(--accent); color: #1a1405; border-color: var(--accent); font-weight: 600; }
+.btn.primary { background: var(--m3-primary); color: var(--m3-on-primary); border-color: transparent; font-weight: 600; }
 .btn.danger { border-color: #c94a4a; color: #f08080; }
 .key-badge { font-size: 12px; color: var(--accent); flex: 1; }
 .quota-box { margin-top: 10px; }

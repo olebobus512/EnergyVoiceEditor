@@ -487,7 +487,7 @@ function clipStyle(clip: Clip) {
       @contextmenu.prevent="emitContext($event, { kind: 'empty', time: doc.playhead })"
     >
       <div class="spacer" :style="{ height: `${RULER_HEIGHT}px` }">
-        <span class="spacer-title">TRACKS</span>
+        <span class="spacer-title">{{ t('tracksHeader') }}</span>
         <button class="add-voice-btn" :title="t('addTrack')" @click.stop="emit('addTrackMenu', $event.clientX, $event.clientY)">+ {{ t('addTrack') }}</button>
       </div>
 
@@ -550,7 +550,7 @@ function clipStyle(clip: Clip) {
           </div>
           <template v-if="track.height !== 'compact'">
             <label class="level vol" @dblclick.stop>
-              <span>VOL</span>
+              <span>{{ t('volShort') }}</span>
               <input
                 type="range"
                 min="0"
@@ -565,7 +565,7 @@ function clipStyle(clip: Clip) {
               <em>{{ Math.round(track.volume * 100) }}%</em>
             </label>
             <label class="level pan" @dblclick.stop>
-              <span>PAN</span>
+              <span>{{ t('panShort') }}</span>
               <input
                 type="range"
                 min="-1"
@@ -684,7 +684,7 @@ function clipStyle(clip: Clip) {
   display: flex;
   height: 100%;
   min-height: 0;
-  background: var(--background);
+  background: transparent;
   color: var(--text);
   font-size: 12px;
 }
@@ -693,7 +693,8 @@ function clipStyle(clip: Clip) {
   flex: none;
   position: relative;
   overflow: hidden;
-  background: var(--panel);
+  background: var(--m3-surface-recessed);
+  border-right: 1px solid var(--m3-outline-variant);
   min-width: 0;
 }
 
@@ -706,48 +707,47 @@ function clipStyle(clip: Clip) {
   align-items: center;
   justify-content: space-between;
   padding: 0 8px 0 12px;
-  background: var(--panel);
-  border-bottom: 1px solid color-mix(in srgb, var(--text) 16%, transparent);
+  background: var(--m3-glass-strong);
+  border-bottom: 1px solid var(--m3-outline-variant);
 }
 
 .spacer-title {
   font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.8px;
-  text-transform: uppercase;
-  color: color-mix(in srgb, var(--text) 60%, transparent);
+  font-weight: 600;
+  color: var(--m3-text-muted);
 }
 
 .add-voice-btn {
-  height: 24px;
+  height: 22px;
   padding: 0 10px;
-  border: none;
-  border-radius: 6px;
-  background: var(--button);
+  border: 1px solid var(--m3-outline-variant);
+  border-radius: var(--m3-radius-pill);
+  background: var(--m3-surface-control);
   color: var(--text);
+  font: inherit;
   font-size: 11px;
-  font-weight: 600;
+  font-weight: 500;
   cursor: pointer;
-  transition: all 0.15s ease;
+  transition: background-color 0.14s ease, border-color 0.14s ease;
 }
 
 .add-voice-btn:hover {
-  background: var(--accent);
-  color: #1a1405;
+  background: var(--m3-tonal-bg);
+  border-color: color-mix(in srgb, var(--accent) 36%, transparent);
+  color: var(--text);
 }
 
 .voice-chip {
   padding: 2px 6px;
-  border-radius: 4px;
-  background: var(--button);
-  color: color-mix(in srgb, var(--text) 60%, transparent);
+  border-radius: var(--m3-radius-pill);
+  background: var(--m3-surface-control);
+  color: var(--m3-text-muted);
   font-size: 10px;
-  font-family: "JetBrains Mono", monospace;
-  font-weight: 600;
+  font-weight: 500;
 }
 
 .level.vol input::-webkit-slider-runnable-track {
-  background: #2b3145;
+  background: color-mix(in srgb, var(--text) 16%, transparent);
 }
 
 .level.vol input::-webkit-slider-thumb {
@@ -773,13 +773,12 @@ function clipStyle(clip: Clip) {
 }
 
 .clip-label {
-  color: #fff;
+  color: var(--text);
   font-size: 11px;
-  font-weight: 700;
+  font-weight: 600;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.8);
 }
 
 .mini-notes-view {
@@ -809,22 +808,22 @@ function clipStyle(clip: Clip) {
   flex-direction: column;
   justify-content: center;
   gap: 3px;
-  padding: 3px 8px 3px 12px;
-  background: color-mix(in srgb, var(--panel) 90%, var(--text));
-  border-bottom: 1px solid color-mix(in srgb, var(--text) 10%, transparent);
-  box-shadow: inset 4px 0 0 var(--tc);
+  padding: 4px 8px 4px 12px;
+  background: var(--m3-glass-subtle);
+  border-bottom: 1px solid var(--m3-outline-variant);
+  box-shadow: inset 3px 0 0 var(--tc);
   cursor: pointer;
   min-width: 0;
   overflow: hidden;
-  transition: background 0.12s;
+  transition: background-color 0.12s ease;
 }
 
 .head:hover {
-  background: color-mix(in srgb, var(--panel) 84%, var(--text));
+  background: color-mix(in srgb, var(--text) 5%, var(--m3-glass-subtle));
 }
 
 .head.selected {
-  background: color-mix(in srgb, var(--tc) 16%, var(--panel));
+  background: color-mix(in srgb, var(--tc) 14%, var(--m3-glass-subtle));
 }
 
 .kbtn.fx { min-width: 24px; }
@@ -905,32 +904,34 @@ function clipStyle(clip: Clip) {
 
 .kbtn {
   flex: none;
-  width: 19px;
-  height: 19px;
+  width: 20px;
+  height: 20px;
   padding: 0;
-  border: 1px solid color-mix(in srgb, var(--text) 24%, transparent);
-  border-radius: 4px;
-  background: transparent;
-  color: var(--text);
+  border: 1px solid var(--m3-outline-variant);
+  border-radius: var(--m3-radius-chip);
+  background: var(--m3-surface-control);
+  color: var(--m3-text-muted);
   font-size: 10px;
-  font-weight: 700;
+  font-weight: 600;
   cursor: pointer;
-  transition: background 0.1s, border-color 0.1s;
+  transition: background-color 0.12s ease, border-color 0.12s ease, color 0.12s ease;
 }
 
 .kbtn:hover:not(:disabled) {
-  border-color: var(--accent);
+  background: var(--m3-surface-control-hover);
+  color: var(--text);
+  border-color: var(--m3-outline);
 }
 
 .kbtn.on {
   border-color: transparent;
   background: var(--accent);
-  color: var(--panel);
+  color: var(--m3-on-primary);
 }
 
 .kbtn.mute.on {
-  background: #d9822b;
-  color: #000;
+  background: #d48238;
+  color: #161006;
 }
 
 .kbtn:disabled {
@@ -992,16 +993,16 @@ function clipStyle(clip: Clip) {
   top: 0;
   z-index: 6;
   box-sizing: border-box;
-  background-color: var(--panel);
+  background-color: var(--m3-glass-strong);
   background-image: repeating-linear-gradient(
     to right,
-    color-mix(in srgb, var(--text) 28%, transparent) 0 1px,
+    color-mix(in srgb, var(--text) 20%, transparent) 0 1px,
     transparent 1px var(--minor)
   );
-  background-size: 100% 6px;
+  background-size: 100% 5px;
   background-repeat: no-repeat;
   background-position: left bottom;
-  border-bottom: 1px solid color-mix(in srgb, var(--text) 16%, transparent);
+  border-bottom: 1px solid var(--m3-outline-variant);
   cursor: col-resize;
   user-select: none;
 }
@@ -1076,19 +1077,12 @@ function clipStyle(clip: Clip) {
   box-sizing: border-box;
   display: flex;
   align-items: center;
-  border: 1px solid color-mix(in srgb, var(--tc) 55%, rgba(255, 255, 255, 0.65));
-  border-radius: 9px;
-  background:
-    radial-gradient(ellipse at 12% 0%, color-mix(in srgb, var(--tc) 45%, transparent), transparent 58%),
-    radial-gradient(ellipse at 90% 100%, color-mix(in srgb, var(--tc) 30%, transparent), transparent 55%),
-    linear-gradient(135deg, rgba(255, 255, 255, 0.16), transparent 48%, rgba(255, 255, 255, 0.04)),
-    color-mix(in srgb, var(--tc) 30%, rgba(18, 22, 38, 0.84));
-  -webkit-backdrop-filter: blur(12px) saturate(125%);
-  backdrop-filter: blur(12px) saturate(125%);
-  box-shadow:
-    0 4px 12px rgba(0, 0, 0, 0.25),
-    inset 0 1px 0 rgba(255, 255, 255, 0.34),
-    inset 0 -1px 0 rgba(255, 255, 255, 0.08);
+  border: 1px solid color-mix(in srgb, var(--tc) 38%, var(--m3-outline-variant));
+  border-radius: var(--m3-radius-control);
+  background: color-mix(in srgb, var(--tc) 20%, color-mix(in srgb, var(--panel) 80%, transparent));
+  -webkit-backdrop-filter: blur(12px) saturate(110%);
+  backdrop-filter: blur(12px) saturate(110%);
+  box-shadow: inset 3px 0 0 var(--tc), 0 2px 8px rgba(0, 0, 0, 0.2);
   font-weight: 500;
   overflow: hidden;
   white-space: nowrap;
@@ -1132,9 +1126,8 @@ function clipStyle(clip: Clip) {
   position: absolute;
   top: 0;
   bottom: 0;
-  width: 1px;
+  width: 1.5px;
   background: var(--accent);
-  box-shadow: 0 0 4px var(--accent);
   pointer-events: none;
   z-index: 2;
 }

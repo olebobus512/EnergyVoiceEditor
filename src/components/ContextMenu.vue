@@ -225,18 +225,17 @@ onUnmounted(() => {
 .ctx {
   position: fixed;
   z-index: 80;
-  min-width: 220px;
-  padding: 5px;
-  background: color-mix(in srgb, var(--panel) 94%, var(--text));
+  min-width: 224px;
+  padding: 6px;
+  background: var(--m3-glass-elevated);
+  backdrop-filter: blur(var(--m3-blur-dialog)) saturate(118%);
+  -webkit-backdrop-filter: blur(var(--m3-blur-dialog)) saturate(118%);
   color: var(--text);
-  border: 1px solid color-mix(in srgb, var(--text) 22%, transparent);
-  border-radius: 8px;
-  box-shadow:
-    0 10px 28px rgba(0, 0, 0, 0.5),
-    0 1px 0 color-mix(in srgb, var(--text) 8%, transparent) inset;
+  border: 1px solid var(--m3-outline);
+  border-radius: var(--m3-radius-menu);
+  box-shadow: var(--m3-shadow-menu);
   font-size: 12.5px;
   user-select: none;
-  animation: ctx-in 0.1s ease-out;
 }
 
 .ctx.sub {
@@ -256,8 +255,8 @@ onUnmounted(() => {
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 6px 10px;
-  border-radius: 5px;
+  padding: 7px 12px;
+  border-radius: 9px;
   white-space: nowrap;
   cursor: pointer;
 }
@@ -280,7 +279,7 @@ onUnmounted(() => {
 
 .item.focused:not(.disabled),
 .item:hover:not(.disabled) {
-  background: color-mix(in srgb, var(--accent) 24%, transparent);
+  background: var(--m3-tonal-bg);
 }
 
 .item.disabled {

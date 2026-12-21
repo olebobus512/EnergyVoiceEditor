@@ -147,7 +147,10 @@ onUnmounted(() => unlisteners.forEach((unlisten) => unlisten()));
 <template>
   <section class="terminal">
     <header class="term-header">
-      <button class="btn-action" @click="terminalTab = !terminalTab">{{ terminalTab ? "OUTPUT" : "TERMINAL" }}</button>
+      <div class="seg-tabs">
+        <button class="seg-tab" :class="{ active: !terminalTab }" @click="terminalTab = false">{{ t('consoleTab') }}</button>
+        <button class="seg-tab" :class="{ active: terminalTab }" @click="terminalTab = true">{{ t('terminalTab') }}</button>
+      </div>
       <div class="header-actions">
         <button class="btn-action" title="Clear console" @click="clear">{{ t('clear') }}</button>
         <button class="btn-action" title="Copy console output" @click="copyOutput">{{ t('copy') }}</button>
@@ -164,7 +167,7 @@ onUnmounted(() => unlisteners.forEach((unlisten) => unlisten()));
         <span class="msg">{{ entry.message }}</span>
       </div>
       <div v-if="visible.length === 0" class="empty-hint">
-        <span class="prompt-glyph">›</span> Ready. Energy Voice Editor console.
+        {{ t('consoleEmpty') }}
       </div>
     </div>
 
@@ -189,11 +192,13 @@ onUnmounted(() => unlisteners.forEach((unlisten) => unlisten()));
   flex-direction: column;
   height: 100%;
   min-height: 0;
-  background: var(--panel);
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  border-radius: 12px;
+  background: var(--m3-glass);
+  backdrop-filter: blur(var(--m3-blur)) saturate(112%);
+  -webkit-backdrop-filter: blur(var(--m3-blur)) saturate(112%);
+  border: 1px solid var(--m3-outline-variant);
+  border-radius: var(--m3-radius-panel);
+  box-shadow: var(--m3-shadow-panel);
   color: var(--text);
-  font-family: "JetBrains Mono", Consolas, monospace;
   font-size: 12px;
   overflow: hidden;
   box-sizing: border-box;
@@ -205,42 +210,62 @@ onUnmounted(() => unlisteners.forEach((unlisten) => unlisten()));
   align-items: center;
   height: 40px;
   flex: none;
-  padding: 0 14px;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
-  background: transparent;
+  padding: 0 10px;
+  border-bottom: 1px solid var(--m3-outline-variant);
+  background: var(--m3-surface-recessed);
 }
 
-.term-title {
+.seg-tabs {
+  display: flex;
+  padding: 2px;
+  gap: 2px;
+  border-radius: var(--m3-radius-pill);
+  background: var(--m3-surface-control);
+  border: 1px solid var(--m3-outline-variant);
+}
+
+.seg-tab {
+  height: 22px;
+  padding: 0 10px;
+  border: none;
+  border-radius: var(--m3-radius-pill);
+  background: transparent;
+  color: var(--m3-text-muted);
+  font: inherit;
   font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.8px;
-  color: color-mix(in srgb, var(--text) 60%, transparent);
-  text-transform: uppercase;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color 0.12s ease, color 0.12s ease;
+}
+
+.seg-tab.active {
+  background: var(--m3-tonal-bg);
+  color: var(--m3-on-primary-container);
 }
 
 .header-actions {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 4px;
 }
 
 .btn-action {
   height: 24px;
   padding: 0 10px;
-  border: none;
-  border-radius: 6px;
-  background: var(--button);
-  color: color-mix(in srgb, var(--text) 60%, transparent);
+  border: 1px solid transparent;
+  border-radius: var(--m3-radius-pill);
+  background: var(--m3-surface-control);
+  color: var(--m3-text-muted);
   font-size: 11px;
   font-family: inherit;
-  font-weight: 600;
+  font-weight: 500;
   cursor: pointer;
-  transition: all 0.15s ease;
+  transition: background-color 0.12s ease, color 0.12s ease;
 }
 
 .btn-action:hover {
-  background: var(--bar);
-  color: var(--accent);
+  background: var(--m3-surface-control-hover);
+  color: var(--text);
 }
 
 .term-body {
@@ -248,39 +273,49 @@ onUnmounted(() => unlisteners.forEach((unlisten) => unlisten()));
   min-height: 0;
   overflow-y: auto;
   padding: 10px 12px;
-  font-size: 12px;
-  line-height: 1.6;
+  font-family: "Cascadia Code", "JetBrains Mono", Consolas, monospace;
+  font-size: 11.5px;
+  line-height: 1.55;
 }
 
 .line {
   display: flex;
   align-items: baseline;
   gap: 8px;
-  white-space: pre-wrap;
-  word-break: break-word;
+  margin-bottom: 2px;
 }
 
 .prompt-glyph {
+  flex: none;
   color: var(--accent);
-  font-weight: bold;
+  font-weight: 600;
 }
 
 .time {
-  color: #555e75;
-  font-size: 11px;
+  flex: none;
+  white-space: nowrap;
+  color: var(--m3-text-subtle);
+  font-size: 10.5px;
+  font-variant-numeric: tabular-nums;
 }
 
 .src {
-  color: #717d9a;
-  font-size: 11px;
+  flex: none;
+  white-space: nowrap;
+  color: var(--m3-text-muted);
+  font-size: 10.5px;
 }
 
 .msg {
+  flex: 1;
+  min-width: 0;
   color: var(--text);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
 }
 
 .line.error .msg {
-  color: #ff5c7a;
+  color: #f08080;
 }
 
 .line.warning .msg {
@@ -288,8 +323,8 @@ onUnmounted(() => unlisteners.forEach((unlisten) => unlisten()));
 }
 
 .empty-hint {
-  color: color-mix(in srgb, var(--text) 60%, transparent);
-  font-style: italic;
+  color: var(--m3-text-subtle);
+  font-family: inherit;
 }
 
 .prompt {
@@ -299,14 +334,14 @@ onUnmounted(() => unlisteners.forEach((unlisten) => unlisten()));
   flex: none;
   height: 36px;
   padding: 0 12px;
-  border-top: 1px solid rgba(255, 255, 255, 0.08);
-  background: rgba(0, 0, 0, 0.15);
+  border-top: 1px solid var(--m3-outline-variant);
+  background: var(--m3-surface-recessed);
 }
 
 .ps {
   color: var(--accent);
   font-size: 15px;
-  font-weight: 800;
+  font-weight: 700;
 }
 
 .cmd {
@@ -317,12 +352,12 @@ onUnmounted(() => unlisteners.forEach((unlisten) => unlisten()));
   border: none;
   background: transparent;
   color: var(--text);
-  font-family: inherit;
-  font-size: 12px;
+  font-family: "Cascadia Code", "JetBrains Mono", Consolas, monospace;
+  font-size: 11.5px;
   outline: none;
 }
 
 .cmd::placeholder {
-  color: #555e75;
+  color: var(--m3-text-subtle);
 }
 </style>

@@ -208,7 +208,6 @@ onMounted(async () => {
     <section class="dialog" role="dialog" aria-modal="true" :aria-label="t('extensions')">
       <header>
         <div>
-          <small>ENERGY / PLUGINS API v2</small>
           <h2>{{ t('extensions') }}</h2>
         </div>
         <button :disabled="busy" @click="emit('close')">{{ t('close') }}</button>
@@ -281,19 +280,19 @@ onMounted(async () => {
 </template>
 
 <style scoped>
-.overlay { position: fixed; inset: 0; z-index: 1000; display: grid; place-items: center; background: color-mix(in srgb, var(--background) 80%, transparent); }
-.dialog { width: min(760px, 90vw); max-height: 88vh; overflow: auto; color: var(--text); background: var(--panel); border: 1px solid var(--bar); border-radius: 8px; }
-header { display: flex; align-items: center; justify-content: space-between; padding: 18px 24px; border-bottom: 1px solid var(--bar); }
-h2 { margin: 4px 0 0; font-size: 20px; }
-small { color: var(--accent); letter-spacing: 1.5px; font-size: 10px; }
+.overlay { position: fixed; inset: 0; z-index: 1000; display: grid; place-items: center; background: color-mix(in srgb, var(--background) 68%, transparent); }
+.dialog { width: min(760px, 90vw); max-height: 88vh; overflow: auto; color: var(--text); background: var(--m3-glass-elevated); backdrop-filter: blur(var(--m3-blur-dialog)) saturate(118%); -webkit-backdrop-filter: blur(var(--m3-blur-dialog)) saturate(118%); border: 1px solid var(--m3-outline); border-radius: var(--m3-radius-dialog); box-shadow: var(--m3-shadow-dialog); }
+header { display: flex; align-items: center; justify-content: space-between; padding: 20px 24px; border-bottom: 1px solid var(--m3-outline-variant); }
+h2 { margin: 0; font-size: 20px; font-weight: 600; }
 main { padding: 0 24px 20px; }
-section section { padding: 16px 0; border-bottom: 1px solid var(--bar); }
-h3 { margin: 0 0 8px; font-size: 14px; }
-p { font-size: 12px; line-height: 1.55; opacity: 0.78; margin: 4px 0 10px; }
-button { border: 1px solid var(--bar); border-radius: 4px; background: var(--button); color: var(--button-text); padding: 7px 12px; font-size: 12px; cursor: pointer; }
+section section { padding: 16px 0; border-bottom: 1px solid var(--m3-outline-variant); }
+h3 { margin: 0 0 8px; font-size: 13.5px; font-weight: 600; }
+p { font-size: 12px; line-height: 1.55; color: var(--m3-text-muted); margin: 4px 0 10px; }
+button { border: 1px solid var(--m3-outline-variant); border-radius: var(--m3-radius-pill); background: var(--m3-surface-control); color: var(--text); padding: 7px 14px; font: inherit; font-size: 12px; cursor: pointer; }
+button:hover:not(:disabled) { background: var(--m3-surface-control-hover); }
 button:disabled { opacity: 0.4; cursor: default; }
-button.danger { border-color: #c94a4a; color: #f08080; }
-.primary { background: var(--accent); color: var(--background); font-weight: 600; border-color: var(--accent); }
+button.danger { border-color: color-mix(in srgb, var(--m3-danger) 50%, transparent); color: #f08080; }
+.primary { background: var(--m3-primary); color: var(--m3-on-primary); font-weight: 600; border-color: transparent; }
 .item { display: flex; gap: 16px; align-items: center; padding: 10px 0; font-size: 12px; }
 .item code { flex: 1; opacity: 0.65; }
 .plugin-card { margin-top: 10px; padding: 10px 12px; background: var(--background); border: 1px solid rgba(255,255,255,0.08); border-radius: 4px; }

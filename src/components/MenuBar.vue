@@ -22,15 +22,9 @@ export interface MenuDef {
 <script setup lang="ts">
 import { onMounted, onUnmounted, ref } from "vue";
 
-const props = withDefaults(
-  defineProps<{
-    menus: MenuDef[];
-    statusText?: string;
-  }>(),
-  {
-    statusText: "Ready",
-  },
-);
+const props = defineProps<{
+  menus: MenuDef[];
+}>();
 
 const root = ref<HTMLElement | null>(null);
 const openIndex = ref(-1);
@@ -226,60 +220,54 @@ onUnmounted(() => {
         </div>
       </div>
     </div>
-
-    <div class="status">
-      <span class="status-dot"></span>
-      <span class="status-text">{{ statusText }}</span>
-    </div>
   </nav>
 </template>
 
 <style scoped>
 .menubar {
+  position: relative;
+  z-index: 30;
   display: flex;
   align-items: center;
   height: 44px;
-  background: var(--panel);
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  border-radius: 12px;
-  padding: 0 12px;
+  background: var(--m3-glass);
+  backdrop-filter: blur(var(--m3-blur)) saturate(112%);
+  -webkit-backdrop-filter: blur(var(--m3-blur)) saturate(112%);
+  border: 1px solid var(--m3-outline-variant);
+  border-radius: var(--m3-radius-panel);
+  padding: 0 14px;
   color: var(--text);
   font-size: 13px;
   user-select: none;
   box-sizing: border-box;
+  box-shadow: var(--m3-shadow-panel);
 }
 
 .brand {
   display: flex;
   align-items: center;
   gap: 10px;
-  margin-right: 20px;
+  margin-right: 18px;
 }
 
 .logo-badge {
-  width: 26px;
-  height: 26px;
-  background: var(--accent);
-  color: #1a1405;
-  border-radius: 6px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-weight: 800;
-  font-size: 14px;
+  width: 24px;
+  height: 24px;
+  border-radius: 7px;
+  object-fit: cover;
 }
 
 .app-title {
-  font-weight: 700;
-  font-size: 14px;
-  letter-spacing: -0.2px;
+  font-weight: 600;
+  font-size: 13.5px;
+  letter-spacing: -0.01em;
   color: var(--text);
 }
 
 .menus-container {
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: 2px;
   flex: 1;
 }
 
@@ -289,60 +277,44 @@ onUnmounted(() => {
 
 .menu-title {
   height: 30px;
-  padding: 0 10px;
+  padding: 0 12px;
   border: none;
-  border-radius: 6px;
+  border-radius: var(--m3-radius-pill);
   background: transparent;
-  color: color-mix(in srgb, var(--text) 60%, transparent);
+  color: var(--m3-text-muted);
   font: inherit;
   font-weight: 500;
   cursor: pointer;
-  transition: all 0.15s ease;
+  transition: background-color 0.14s ease, color 0.14s ease;
 }
 
 .menu-title:hover,
 .menu-title.active {
-  background: var(--button);
+  background: var(--m3-surface-control-hover);
   color: var(--text);
-}
-
-.status {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font-family: "JetBrains Mono", monospace;
-  font-size: 12px;
-  color: color-mix(in srgb, var(--text) 60%, transparent);
-}
-
-.status-dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: var(--accent);
-  box-shadow: 0 0 8px rgba(45, 226, 196, 0.6);
 }
 
 .dropdown {
   position: absolute;
-  top: calc(100% + 4px);
+  top: calc(100% + 6px);
   left: 0;
-  z-index: 50;
-  min-width: 240px;
+  z-index: 60;
+  min-width: 232px;
   max-height: calc(100vh - 80px);
   overflow-y: auto;
   padding: 6px;
-  background: var(--panel);
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  border-radius: 8px;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
-  animation: menu-in 0.12s ease-out;
+  background: var(--m3-glass-elevated);
+  backdrop-filter: blur(var(--m3-blur-dialog)) saturate(118%);
+  -webkit-backdrop-filter: blur(var(--m3-blur-dialog)) saturate(118%);
+  border: 1px solid var(--m3-outline);
+  border-radius: var(--m3-radius-menu);
+  box-shadow: var(--m3-shadow-menu);
 }
 
 .dropdown.submenu {
-  top: -4px;
+  top: -6px;
   left: calc(100% + 4px);
-  min-width: 200px;
+  min-width: 204px;
 }
 
 .item {
@@ -350,12 +322,13 @@ onUnmounted(() => {
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 6px 10px;
-  border-radius: 6px;
+  padding: 7px 12px;
+  border-radius: 9px;
   white-space: nowrap;
   cursor: pointer;
   color: var(--text);
-  transition: background 0.12s ease;
+  font-size: 12.5px;
+  transition: background-color 0.1s ease;
 }
 
 .item .label {
@@ -365,41 +338,30 @@ onUnmounted(() => {
 .item .check {
   width: 14px;
   color: var(--accent);
-  font-weight: bold;
+  font-weight: 600;
 }
 
 .item .shortcut {
   margin-left: 20px;
-  color: color-mix(in srgb, var(--text) 60%, transparent);
+  color: var(--m3-text-subtle);
   font-size: 11px;
-  font-family: "JetBrains Mono", monospace;
+  font-variant-numeric: tabular-nums;
 }
 
 .item.focused,
 .item:hover:not(.disabled) {
-  background: var(--button);
-  color: var(--accent);
+  background: var(--m3-tonal-bg);
+  color: var(--text);
 }
 
 .item.disabled {
-  opacity: 0.4;
+  opacity: 0.38;
   cursor: default;
 }
 
 .separator {
   height: 1px;
-  margin: 4px 0;
-  background: rgba(255, 255, 255, 0.08);
-}
-
-@keyframes menu-in {
-  from {
-    opacity: 0;
-    transform: translateY(-4px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
+  margin: 5px 8px;
+  background: var(--m3-outline-variant);
 }
 </style>

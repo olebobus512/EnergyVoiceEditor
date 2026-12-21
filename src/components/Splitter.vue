@@ -43,23 +43,46 @@ function up() {
 <style scoped>
 .splitter {
   flex: none;
-  background: color-mix(in srgb, var(--text) 10%, transparent);
+  position: relative;
+  background: transparent;
   touch-action: none;
-  transition: background 0.12s;
+  transition: background-color 0.14s ease;
+}
+
+.splitter::after {
+  content: "";
+  position: absolute;
+  border-radius: var(--m3-radius-pill);
+  background: transparent;
+  transition: background-color 0.14s ease;
 }
 
 .splitter.vertical {
-  width: 5px;
+  width: 6px;
   cursor: col-resize;
 }
 
+.splitter.vertical::after {
+  top: 25%;
+  bottom: 25%;
+  left: 2px;
+  width: 2px;
+}
+
 .splitter.horizontal {
-  height: 5px;
+  height: 6px;
   cursor: row-resize;
 }
 
-.splitter:hover,
-.splitter.active {
-  background: var(--accent);
+.splitter.horizontal::after {
+  left: 35%;
+  right: 35%;
+  top: 2px;
+  height: 2px;
+}
+
+.splitter:hover::after,
+.splitter.active::after {
+  background: color-mix(in srgb, var(--accent) 65%, transparent);
 }
 </style>

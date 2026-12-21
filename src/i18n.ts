@@ -604,6 +604,13 @@ const en = {
   bundleImported: "Portable bundle imported ({0} media files).",
   markerPrompt: "Marker name:",
   timeSignature: "Time signature",
+  tracksHeader: "Tracks",
+  volShort: "Vol",
+  panShort: "Pan",
+  sigShort: "Sig",
+  consoleTab: "Log",
+  terminalTab: "Terminal",
+  consoleEmpty: "No events yet.",
 };
 
 export type MessageKey = keyof typeof en;
@@ -1201,6 +1208,13 @@ const ru: Record<MessageKey, string> = {
   bundleImported: "Переносимый проект открыт (аудиофайлов: {0}).",
   markerPrompt: "Название метки:",
   timeSignature: "Размер",
+  tracksHeader: "Дорожки",
+  volShort: "Громк",
+  panShort: "Пан",
+  sigShort: "Размер",
+  consoleTab: "Лог",
+  terminalTab: "Терминал",
+  consoleEmpty: "Событий пока нет.",
 };
 
 const ja: Partial<Record<MessageKey, string>> = {
