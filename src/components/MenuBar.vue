@@ -331,11 +331,10 @@ onUnmounted(() => {
 .dropdown {
   position: absolute;
   top: calc(100% + 6px);
-  left: 0;
+  inset-inline-start: 0;
   z-index: 60;
   min-width: 232px;
-  max-height: calc(100vh - 80px);
-  overflow-y: auto;
+  overflow: visible;
   padding: 6px;
   background: var(--m3-glass-elevated);
   backdrop-filter: blur(var(--m3-blur-dialog)) saturate(140%);
@@ -348,7 +347,10 @@ onUnmounted(() => {
 .dropdown.submenu {
   top: -6px;
   inset-inline-start: calc(100% + 4px);
+  z-index: 61;
   min-width: 204px;
+  max-height: calc(100vh - 80px);
+  overflow-y: auto;
 }
 
 .item {
