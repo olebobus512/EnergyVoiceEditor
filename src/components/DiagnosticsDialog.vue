@@ -128,7 +128,7 @@ onMounted(() => void load());
 
 <style scoped>
 .overlay { position: fixed; inset: 0; z-index: 1000; display: grid; place-items: center; background: color-mix(in srgb, var(--background) 68%, transparent); }
-.dialog { width: min(820px, 94vw); max-height: 88vh; overflow: auto; background: var(--m3-glass-elevated); backdrop-filter: blur(var(--m3-blur-dialog)) saturate(118%); -webkit-backdrop-filter: blur(var(--m3-blur-dialog)) saturate(118%); color: var(--text); border: 1px solid var(--m3-outline); border-radius: var(--m3-radius-dialog); box-shadow: var(--m3-shadow-dialog); }
+.dialog { width: min(820px, 94vw); max-height: 88vh; overflow: auto; background: var(--m3-glass-elevated); backdrop-filter: blur(var(--m3-blur-dialog)) saturate(140%); -webkit-backdrop-filter: blur(var(--m3-blur-dialog)) saturate(140%); color: var(--text); border: 1px solid var(--m3-outline); border-radius: var(--m3-radius-dialog); box-shadow: var(--m3-shadow-dialog); }
 header { display: flex; justify-content: space-between; align-items: center; padding: 18px 24px; border-bottom: 1px solid var(--m3-outline-variant); }
 h2 { margin: 0; font-size: 19px; font-weight: 600; }
 h3 { margin: 0 0 8px; font-size: 12px; font-weight: 600; color: var(--m3-on-primary-container); }

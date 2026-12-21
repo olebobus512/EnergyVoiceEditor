@@ -522,31 +522,33 @@ function clipStyle(clip: Clip) {
             <span class="num" :style="{ color: track.color }">{{ index + 1 }}</span>
             <span class="name" :title="track.name">{{ track.name }}</span>
             <span v-if="track.voiceId" class="voice-chip" :title="track.voiceId">{{ track.voiceId.split(':').pop() }}</span>
-            <button
-              class="kbtn"
-              :class="{ on: doc.selectedTrack === track.id }"
-              :title="t('trackProperties')"
-              @click.stop="selectTrack(track)"
-              @dblclick.stop
-            >E</button>
-            <button class="kbtn" disabled :title="t('record')">R</button>
-            <button class="kbtn fx" :class="{ on: hasActiveEffects(track.effects), bypass: track.effects?.bypass }"
-              :title="t(track.effects?.bypass ? 'fxBypass' : 'fxTrack')" :aria-label="`${t('fxTrack')} · ${track.name}`"
-              @click.stop="selectTrack(track); emit('trackEffects', track.id)" @dblclick.stop>FX</button>
-            <button
-              class="kbtn solo"
-              :class="{ on: track.solo }"
-              :title="t('solo')"
-              @click.stop="toggleTrackFlag(track.id, 'solo')"
-              @dblclick.stop
-            >S</button>
-            <button
-              class="kbtn mute"
-              :class="{ on: track.muted }"
-              :title="t('mute')"
-              @click.stop="toggleTrackFlag(track.id, 'muted')"
-              @dblclick.stop
-            >M</button>
+            <div class="m3e-group track-btns">
+              <button
+                class="kbtn"
+                :class="{ on: doc.selectedTrack === track.id }"
+                :title="t('trackProperties')"
+                @click.stop="selectTrack(track)"
+                @dblclick.stop
+              >E</button>
+              <button class="kbtn" disabled :title="t('record')">R</button>
+              <button class="kbtn fx" :class="{ on: hasActiveEffects(track.effects), bypass: track.effects?.bypass }"
+                :title="t(track.effects?.bypass ? 'fxBypass' : 'fxTrack')" :aria-label="`${t('fxTrack')} · ${track.name}`"
+                @click.stop="selectTrack(track); emit('trackEffects', track.id)" @dblclick.stop>FX</button>
+              <button
+                class="kbtn solo"
+                :class="{ on: track.solo }"
+                :title="t('solo')"
+                @click.stop="toggleTrackFlag(track.id, 'solo')"
+                @dblclick.stop
+              >S</button>
+              <button
+                class="kbtn mute"
+                :class="{ on: track.muted }"
+                :title="t('mute')"
+                @click.stop="toggleTrackFlag(track.id, 'muted')"
+                @dblclick.stop
+              >M</button>
+            </div>
           </div>
           <template v-if="track.height !== 'compact'">
             <label class="level vol" @dblclick.stop>
@@ -902,19 +904,21 @@ function clipStyle(clip: Clip) {
   opacity: 0.55;
 }
 
+.track-btns {
+  flex: none;
+}
+
 .kbtn {
   flex: none;
-  width: 20px;
-  height: 20px;
+  width: 21px;
+  height: 21px;
   padding: 0;
   border: 1px solid var(--m3-outline-variant);
-  border-radius: var(--m3-radius-chip);
   background: var(--m3-surface-control);
   color: var(--m3-text-muted);
-  font-size: 10px;
+  font-size: 9.5px;
   font-weight: 600;
   cursor: pointer;
-  transition: background-color 0.12s ease, border-color 0.12s ease, color 0.12s ease;
 }
 
 .kbtn:hover:not(:disabled) {
@@ -1077,12 +1081,12 @@ function clipStyle(clip: Clip) {
   box-sizing: border-box;
   display: flex;
   align-items: center;
-  border: 1px solid color-mix(in srgb, var(--tc) 38%, var(--m3-outline-variant));
-  border-radius: var(--m3-radius-control);
-  background: color-mix(in srgb, var(--tc) 20%, color-mix(in srgb, var(--panel) 80%, transparent));
-  -webkit-backdrop-filter: blur(12px) saturate(110%);
-  backdrop-filter: blur(12px) saturate(110%);
-  box-shadow: inset 3px 0 0 var(--tc), 0 2px 8px rgba(0, 0, 0, 0.2);
+  border: 1px solid color-mix(in srgb, var(--tc) 42%, var(--m3-outline-variant));
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--tc) 22%, color-mix(in srgb, var(--panel) 68%, transparent));
+  -webkit-backdrop-filter: blur(16px) saturate(125%);
+  backdrop-filter: blur(16px) saturate(125%);
+  box-shadow: inset 3px 0 0 var(--tc), inset 0 1px 0 rgba(255, 255, 255, 0.14), 0 4px 12px rgba(0, 0, 0, 0.24);
   font-weight: 500;
   overflow: hidden;
   white-space: nowrap;

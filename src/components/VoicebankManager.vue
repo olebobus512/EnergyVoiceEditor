@@ -375,8 +375,8 @@ onUnmounted(() => {
   display: flex;
   flex-direction: column;
   background: var(--m3-glass-elevated);
-  backdrop-filter: blur(var(--m3-blur-dialog)) saturate(118%);
-  -webkit-backdrop-filter: blur(var(--m3-blur-dialog)) saturate(118%);
+  backdrop-filter: blur(var(--m3-blur-dialog)) saturate(140%);
+  -webkit-backdrop-filter: blur(var(--m3-blur-dialog)) saturate(140%);
   color: var(--text);
   border: 1px solid var(--m3-outline);
   border-radius: var(--m3-radius-dialog);

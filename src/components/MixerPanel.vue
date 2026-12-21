@@ -58,7 +58,7 @@ function dbLabel(gain: number): string {
 
         <button class="fx-btn" :title="t('fxTrack')" @click.stop="emit('openTrackFx', track.id)">FX</button>
 
-        <div class="ms-row">
+        <div class="m3e-group ms-row">
           <button
             class="ms-btn mute"
             :class="{ active: track.muted }"
@@ -141,8 +141,8 @@ function dbLabel(gain: number): string {
   flex-direction: column;
   height: 100%;
   background: var(--m3-glass);
-  backdrop-filter: blur(var(--m3-blur)) saturate(112%);
-  -webkit-backdrop-filter: blur(var(--m3-blur)) saturate(112%);
+  backdrop-filter: blur(var(--m3-blur)) saturate(135%);
+  -webkit-backdrop-filter: blur(var(--m3-blur)) saturate(135%);
   border: 1px solid var(--m3-outline-variant);
   border-radius: var(--m3-radius-panel);
   box-shadow: var(--m3-shadow-panel);

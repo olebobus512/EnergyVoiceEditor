@@ -147,11 +147,11 @@ onUnmounted(() => unlisteners.forEach((unlisten) => unlisten()));
 <template>
   <section class="terminal">
     <header class="term-header">
-      <div class="seg-tabs">
+      <div class="m3e-group seg-tabs">
         <button class="seg-tab" :class="{ active: !terminalTab }" @click="terminalTab = false">{{ t('consoleTab') }}</button>
         <button class="seg-tab" :class="{ active: terminalTab }" @click="terminalTab = true">{{ t('terminalTab') }}</button>
       </div>
-      <div class="header-actions">
+      <div class="m3e-group header-actions">
         <button class="btn-action" title="Clear console" @click="clear">{{ t('clear') }}</button>
         <button class="btn-action" title="Copy console output" @click="copyOutput">{{ t('copy') }}</button>
         <button class="btn-action" title="Hide console" @click="emit('hide')">{{ t('hide') }}</button>
@@ -193,8 +193,8 @@ onUnmounted(() => unlisteners.forEach((unlisten) => unlisten()));
   height: 100%;
   min-height: 0;
   background: var(--m3-glass);
-  backdrop-filter: blur(var(--m3-blur)) saturate(112%);
-  -webkit-backdrop-filter: blur(var(--m3-blur)) saturate(112%);
+  backdrop-filter: blur(var(--m3-blur)) saturate(135%);
+  -webkit-backdrop-filter: blur(var(--m3-blur)) saturate(135%);
   border: 1px solid var(--m3-outline-variant);
   border-radius: var(--m3-radius-panel);
   box-shadow: var(--m3-shadow-panel);
@@ -215,52 +215,39 @@ onUnmounted(() => unlisteners.forEach((unlisten) => unlisten()));
   background: var(--m3-surface-recessed);
 }
 
-.seg-tabs {
-  display: flex;
-  padding: 2px;
-  gap: 2px;
-  border-radius: var(--m3-radius-pill);
-  background: var(--m3-surface-control);
-  border: 1px solid var(--m3-outline-variant);
-}
-
 .seg-tab {
-  height: 22px;
-  padding: 0 10px;
-  border: none;
-  border-radius: var(--m3-radius-pill);
-  background: transparent;
+  height: 26px;
+  padding: 0 11px;
+  border: 1px solid transparent;
+  background: var(--m3-surface-control);
   color: var(--m3-text-muted);
   font: inherit;
   font-size: 11px;
   font-weight: 500;
   cursor: pointer;
-  transition: background-color 0.12s ease, color 0.12s ease;
+}
+
+.seg-tab:hover {
+  background: var(--m3-surface-control-hover);
+  color: var(--text);
 }
 
 .seg-tab.active {
   background: var(--m3-tonal-bg);
   color: var(--m3-on-primary-container);
-}
-
-.header-actions {
-  display: flex;
-  align-items: center;
-  gap: 4px;
+  border-color: color-mix(in srgb, var(--accent) 34%, transparent);
 }
 
 .btn-action {
-  height: 24px;
+  height: 26px;
   padding: 0 10px;
   border: 1px solid transparent;
-  border-radius: var(--m3-radius-pill);
   background: var(--m3-surface-control);
   color: var(--m3-text-muted);
   font-size: 11px;
   font-family: inherit;
   font-weight: 500;
   cursor: pointer;
-  transition: background-color 0.12s ease, color 0.12s ease;
 }
 
 .btn-action:hover {

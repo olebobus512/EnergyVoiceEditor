@@ -221,7 +221,7 @@ onUnmounted(() => {
         <button class="btn" :disabled="busy" @click="emit('close')">{{ t("close") }}</button>
       </header>
       <main>
-        <div class="row">
+        <div class="m3e-group row">
           <button class="btn" :class="{ active: mode === 'mix' }" @click="mode = 'mix'">{{ t("exportMix") }}</button>
           <button class="btn" :class="{ active: mode === 'stems' }" @click="mode = 'stems'">{{ t("exportStems") }}</button>
         </div>
@@ -296,7 +296,7 @@ onUnmounted(() => {
 
 <style scoped>
 .overlay { position: fixed; inset: 0; z-index: 1000; display: grid; place-items: center; background: color-mix(in srgb, var(--background) 68%, transparent); }
-.dialog { width: min(560px, 92vw); background: var(--m3-glass-elevated); backdrop-filter: blur(var(--m3-blur-dialog)) saturate(118%); -webkit-backdrop-filter: blur(var(--m3-blur-dialog)) saturate(118%); color: var(--text); border: 1px solid var(--m3-outline); border-radius: var(--m3-radius-dialog); box-shadow: var(--m3-shadow-dialog); overflow: hidden; }
+.dialog { width: min(560px, 92vw); background: var(--m3-glass-elevated); backdrop-filter: blur(var(--m3-blur-dialog)) saturate(140%); -webkit-backdrop-filter: blur(var(--m3-blur-dialog)) saturate(140%); color: var(--text); border: 1px solid var(--m3-outline); border-radius: var(--m3-radius-dialog); box-shadow: var(--m3-shadow-dialog); overflow: hidden; }
 header { display: flex; justify-content: space-between; align-items: center; padding: 18px 24px; border-bottom: 1px solid var(--m3-outline-variant); }
 h2 { margin: 0; font-size: 19px; font-weight: 600; }
 main { padding: 18px 24px 22px; display: flex; flex-direction: column; gap: 14px; }

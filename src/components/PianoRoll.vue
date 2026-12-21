@@ -23,6 +23,7 @@ import { instrumentPlugins } from "../extensions";
 import { previewTrackNote } from "../notePreview";
 import { PPQ, beatsToTicks, quantizeBeats, ticksToBeats } from "../timing";
 import { t } from "../i18n";
+import M3Icon from "./M3Icon.vue";
 
 defineProps<{
   tempo?: number;
@@ -705,30 +706,42 @@ onUnmounted(() => {
 
       <div class="divider"></div>
 
-      <!-- Tools -->
-      <div class="tool-group">
-        <button class="btn-tool" :class="{ active: tool === 'select' }" :title="t('selectTool')" @click="tool = 'select'">{{ t('selectTool') }}</button>
-        <button class="btn-tool" :class="{ active: tool === 'draw' }" :title="t('draw')" @click="tool = 'draw'">{{ t('draw') }}</button>
-        <button class="btn-tool" :class="{ active: tool === 'erase' }" :title="t('erase')" @click="tool = 'erase'">{{ t('erase') }}</button>
+      <!-- Tools — M3E Connected Button Group -->
+      <div class="m3e-group tool-group">
+        <button class="btn-tool" :class="{ active: tool === 'select' }" :title="t('selectTool')" @click="tool = 'select'">
+          <M3Icon name="select" :size="13" />
+          <span>{{ t('selectTool') }}</span>
+        </button>
+        <button class="btn-tool" :class="{ active: tool === 'draw' }" :title="t('draw')" @click="tool = 'draw'">
+          <M3Icon name="draw" :size="13" />
+          <span>{{ t('draw') }}</span>
+        </button>
+        <button class="btn-tool" :class="{ active: tool === 'erase' }" :title="t('erase')" @click="tool = 'erase'">
+          <M3Icon name="erase" :size="13" />
+          <span>{{ t('erase') }}</span>
+        </button>
       </div>
 
       <div class="divider"></div>
 
-      <button v-if="activeClip?.notes?.length" class="btn-tool" @click="emit('sing', activeClip.id)">{{ t('singOpenNotes') }}</button>
+      <button v-if="activeClip?.notes?.length" class="btn-snap m3e-btn" @click="emit('sing', activeClip.id)">{{ t('singOpenNotes') }}</button>
 
-      <!-- Snap & Grid -->
-      <div class="snap-group">
+      <!-- Snap & Grid — M3E Connected Group -->
+      <div class="m3e-group snap-group">
         <button class="btn-snap" :class="{ active: snap }" :title="t('snap')" @click="snap = !snap">{{ t('snap') }}</button>
         <select v-model.number="snapDivision" class="snap-select" :aria-label="t('gridDivision')">
           <option v-for="opt in snapOptions" :key="opt" :value="opt">1/{{ opt }}</option>
         </select>
-        <button class="btn-snap" :disabled="!notes.length" :title="t('prQuantizeHint')" @click="quantizeNotes">{{ t('prQuantize') }}</button>
+        <button class="btn-snap" :disabled="!notes.length" :title="t('prQuantizeHint')" @click="quantizeNotes">
+          <M3Icon name="quantize" :size="13" />
+          <span>{{ t('prQuantize') }}</span>
+        </button>
       </div>
 
       <div class="divider"></div>
 
-      <!-- MIDI & Score -->
-      <div class="tool-group">
+      <!-- MIDI & Score — M3E Connected Group -->
+      <div class="m3e-group">
         <button class="btn-snap" :title="t('midiImport')" @click="importMidi">{{ t('midiImportShort') }}</button>
         <button class="btn-snap" :disabled="!notes.length" :title="t('midiExport')" @click="exportMidi">{{ t('midiExportShort') }}</button>
         <button class="btn-snap" :disabled="!notes.length" :title="t('scoreExport')" @click="exportSingingScore">PPQ {{ PPQ }}</button>
@@ -747,11 +760,15 @@ onUnmounted(() => {
 
       <div class="spacer"></div>
 
-      <!-- Zoom controls -->
-      <div class="zoom-group">
-        <button class="btn-zoom" :title="t('zoomOut')" @click="zoomH(0.8)">−</button>
-        <span class="zoom-val">{{ pxPerBeat }}px</span>
-        <button class="btn-zoom" :title="t('zoomIn')" @click="zoomH(1.25)">+</button>
+      <!-- Zoom controls — M3E Connected Pill -->
+      <div class="m3e-group zoom-group">
+        <button class="btn-zoom" :title="t('zoomOut')" @click="zoomH(0.8)">
+          <M3Icon name="minus" :size="13" />
+        </button>
+        <span class="m3e-seg zoom-val">{{ pxPerBeat }}px</span>
+        <button class="btn-zoom" :title="t('zoomIn')" @click="zoomH(1.25)">
+          <M3Icon name="plus" :size="13" />
+        </button>
       </div>
     </header>
 
@@ -875,7 +892,7 @@ onUnmounted(() => {
         />
       </label>
 
-      <div class="lane-tabs">
+      <div class="m3e-group lane-tabs">
         <button class="lane-tab" :class="{ active: laneTab === 'velocity' }" @click="laneTab = laneTab === 'velocity' ? 'none' : 'velocity'">{{ t('laneVelocity') }}</button>
         <button class="lane-tab" :class="{ active: laneTab === 'vibrato' }" @click="laneTab = laneTab === 'vibrato' ? 'none' : 'vibrato'">{{ t('laneVibrato') }}</button>
         <button class="lane-tab" :class="{ active: laneTab === 'portamento' }" @click="laneTab = laneTab === 'portamento' ? 'none' : 'portamento'">{{ t('lanePortamento') }}</button>
@@ -979,8 +996,8 @@ onUnmounted(() => {
   flex-direction: column;
   height: 100%;
   background: var(--m3-glass);
-  backdrop-filter: blur(var(--m3-blur)) saturate(112%);
-  -webkit-backdrop-filter: blur(var(--m3-blur)) saturate(112%);
+  backdrop-filter: blur(var(--m3-blur)) saturate(135%);
+  -webkit-backdrop-filter: blur(var(--m3-blur)) saturate(135%);
   border: 1px solid var(--m3-outline-variant);
   border-radius: var(--m3-radius-panel);
   box-shadow: var(--m3-shadow-panel);
@@ -993,8 +1010,8 @@ onUnmounted(() => {
   display: flex;
   align-items: center;
   height: 40px;
-  padding: 0 10px;
-  gap: 8px;
+  padding: 0 8px;
+  gap: 5px;
   background: var(--m3-surface-recessed);
   border-bottom: 1px solid var(--m3-outline-variant);
   flex: none;
@@ -1037,17 +1054,15 @@ onUnmounted(() => {
 }
 
 .lane-tab {
-  height: 24px;
-  padding: 0 10px;
+  height: 26px;
+  padding: 0 11px;
   border: 1px solid transparent;
-  border-radius: var(--m3-radius-pill);
   background: var(--m3-surface-control);
   color: var(--m3-text-muted);
   font: inherit;
   font-size: 11px;
   font-weight: 500;
   cursor: pointer;
-  transition: background-color 0.12s ease, color 0.12s ease;
 }
 .lane-tab:hover {
   background: var(--m3-surface-control-hover);
@@ -1056,7 +1071,7 @@ onUnmounted(() => {
 .lane-tab.active {
   background: var(--m3-tonal-bg);
   color: var(--m3-on-primary-container);
-  border-color: color-mix(in srgb, var(--accent) 32%, transparent);
+  border-color: color-mix(in srgb, var(--accent) 34%, transparent);
 }
 
 .expression-lane {
@@ -1164,40 +1179,18 @@ onUnmounted(() => {
 
 .tabs { display: flex; gap: 4px; }
 .divider { width: 1px; height: 18px; background: var(--m3-outline-variant); flex: none; }
-/* M3 Segmented Button group for Select | Draw | Erase */
+/* M3E Connected Button Group for Select | Draw | Erase */
 .tool-group {
-  display: flex;
-  gap: 1px;
-  padding: 2px;
-  background: var(--m3-surface-control);
-  border: 1px solid var(--m3-outline-variant);
-  border-radius: var(--m3-radius-pill);
   flex: none;
 }
 
 .btn-tool {
-  height: 24px;
-  padding: 0 11px;
-  border: none;
-  border-radius: var(--m3-radius-pill);
-  background: transparent;
-  color: var(--m3-text-muted);
-  font: inherit;
-  font-size: 11.5px;
-  font-weight: 500;
-  cursor: pointer;
-  white-space: nowrap;
-  transition: background-color 0.12s ease, color 0.12s ease;
-}
-.btn-tool:hover { color: var(--text); background: var(--m3-surface-control-hover); }
-.btn-tool.active { background: var(--m3-tonal-bg); color: var(--m3-on-primary-container); }
-
-.snap-group { display: flex; align-items: center; gap: 4px; flex: none; }
-.btn-snap {
   height: 26px;
-  padding: 0 10px;
+  padding: 0 7px;
+  gap: 4px;
+  display: inline-flex;
+  align-items: center;
   border: 1px solid transparent;
-  border-radius: var(--m3-radius-pill);
   background: var(--m3-surface-control);
   color: var(--m3-text-muted);
   font: inherit;
@@ -1205,47 +1198,79 @@ onUnmounted(() => {
   font-weight: 500;
   cursor: pointer;
   white-space: nowrap;
-  transition: background-color 0.12s ease, color 0.12s ease;
+}
+.btn-tool:hover { color: var(--text); background: var(--m3-surface-control-hover); }
+.btn-tool.active {
+  background: var(--m3-tonal-bg);
+  color: var(--m3-on-primary-container);
+  border-color: color-mix(in srgb, var(--accent) 34%, transparent);
+}
+
+.snap-group { flex: none; }
+.btn-snap {
+  height: 26px;
+  padding: 0 7px;
+  gap: 4px;
+  display: inline-flex;
+  align-items: center;
+  border: 1px solid transparent;
+  background: var(--m3-surface-control);
+  color: var(--m3-text-muted);
+  font: inherit;
+  font-size: 10.5px;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
 }
 .btn-snap:hover:not(:disabled) { background: var(--m3-surface-control-hover); color: var(--text); }
 .btn-snap:disabled { opacity: 0.36; cursor: default; }
 .btn-snap.active {
   background: var(--m3-tonal-bg);
   color: var(--m3-on-primary-container);
-  border-color: color-mix(in srgb, var(--accent) 30%, transparent);
+  border-color: color-mix(in srgb, var(--accent) 34%, transparent);
 }
 
 .snap-select {
   height: 26px;
-  padding: 0 8px;
+  padding: 0 6px;
   border: 1px solid var(--m3-outline-variant);
-  border-radius: var(--m3-radius-pill);
   background: var(--m3-surface-control);
   color: var(--text);
   font: inherit;
-  font-size: 11.5px;
+  font-size: 11px;
   outline: none;
   cursor: pointer;
 }
 
-.zoom-group { display: flex; align-items: center; gap: 4px; flex: none; }
+.zoom-group { flex: none; }
 .btn-zoom {
   width: 24px;
-  height: 24px;
-  border: 1px solid var(--m3-outline-variant);
-  border-radius: var(--m3-radius-pill);
+  height: 26px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid transparent;
   background: var(--m3-surface-control);
   color: var(--text);
   cursor: pointer;
-  font-weight: 600;
 }
 .btn-zoom:hover { background: var(--m3-surface-control-hover); }
 .zoom-val {
+  height: 26px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 5px;
+  background: var(--m3-surface-control);
   font-size: 10.5px;
   font-variant-numeric: tabular-nums;
   color: var(--m3-text-muted);
-  min-width: 34px;
-  text-align: center;
+  min-width: 28px;
+  box-sizing: border-box;
+}
+
+@media (max-width: 1400px) {
+  .divider { display: none; }
 }
 
 .clip-info {

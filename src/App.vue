@@ -10,6 +10,7 @@ import Arrangement from "./components/Arrangement.vue";
 import AppDialog, { type DialogRequest } from "./components/AppDialog.vue";
 import ContextMenu from "./components/ContextMenu.vue";
 import MenuBar, { type MenuDef, type MenuItem } from "./components/MenuBar.vue";
+import M3Icon from "./components/M3Icon.vue";
 import PianoRoll from "./components/PianoRoll.vue";
 import MixerPanel from "./components/MixerPanel.vue";
 import TrackEffects from "./components/TrackEffects.vue";
@@ -556,11 +557,12 @@ const timeFormatted = computed(() => {
 
 const barBeatFormatted = computed(() => {
   const bpmVal = doc.project.tempo || 120;
+  const beatsPerBar = doc.project.timeSignature?.[0] ?? 4;
   const beatsPerSec = bpmVal / 60;
   const totalBeats = Math.max(0, Math.floor(doc.playhead * beatsPerSec));
-  const bar = Math.floor(totalBeats / 4) + 1;
-  const beat = (totalBeats % 4) + 1;
-  return `BAR ${bar} · BEAT ${beat}`;
+  const bar = Math.floor(totalBeats / beatsPerBar) + 1;
+  const beat = (totalBeats % beatsPerBar) + 1;
+  return `${bar} · ${beat}`;
 });
 
 function stopPlayback() {
@@ -1445,38 +1447,45 @@ onUnmounted(() => {
     <!-- Top Menu Bar with Logo & Menus -->
     <MenuBar :menus="menus" />
 
-    <!-- Transport Bar -->
+    <!-- Transport Bar — Android Material 3 Expressive (M3E) on Matte Frosted Glass -->
     <header class="transport-panel">
-      <!-- Stop, Play, Loop -->
-      <div class="transport-group">
-        <button class="transport-btn stop" :title="t('stopTitle')" @click="stopAndRewind">■</button>
+      <!-- Stop, Play/Pause, Loop — Connected M3E Group -->
+      <div class="m3e-group transport-group">
+        <button class="transport-btn stop" :title="t('stopTitle')" :aria-label="t('stopTitle')" @click="stopAndRewind">
+          <M3Icon name="stop" :size="15" />
+        </button>
         <button
           class="transport-btn play"
           :class="{ playing }"
           :title="t('playPauseLabel') + ' (Space)'"
+          :aria-label="t('playPauseLabel')"
           @click="togglePlayback"
         >
-          {{ playing ? "❚❚" : "▶" }}
+          <M3Icon :name="playing ? 'pause' : 'play'" :size="18" />
         </button>
         <button
           class="transport-btn loop"
           :class="{ active: doc.loop }"
+          :aria-pressed="doc.loop"
           :title="t('loop')"
+          :aria-label="t('loop')"
           @click="doc.loop = !doc.loop"
-        >⟳</button>
+        >
+          <M3Icon name="loop" :size="16" />
+        </button>
       </div>
 
       <div class="transport-separator"></div>
 
-      <!-- Time display -->
+      <!-- Time readout pill -->
       <div class="time-display-box">
         <div class="time-val">{{ timeFormatted }}</div>
         <div class="pos-val">{{ barBeatFormatted }}</div>
       </div>
 
-      <!-- Tempo, Sig, Speed -->
+      <!-- Tempo, Signature, Speed, Marker -->
       <div class="transport-params">
-        <div class="param-item">
+        <label class="param-pill">
           <span class="param-label">{{ t('singTempo') }}</span>
           <input
             :value="doc.project.tempo"
@@ -1486,86 +1495,109 @@ onUnmounted(() => {
             max="300"
             class="param-input"
           />
-        </div>
-        <div class="param-item">
+        </label>
+        <label class="param-pill sig-pill">
           <span class="param-label">{{ t('sigShort') }}</span>
-          <select class="param-input sig-select" :aria-label="t('timeSignature')" :value="timeSigValue" @change="changeTimeSignature">
+          <select class="param-select" :aria-label="t('timeSignature')" :value="timeSigValue" @change="changeTimeSignature">
             <option v-for="sig in TIME_SIG_OPTIONS" :key="`${sig[0]}/${sig[1]}`" :value="`${sig[0]}/${sig[1]}`">
               {{ sig[0] }}/{{ sig[1] }}
             </option>
           </select>
-        </div>
-        <button class="transport-btn icon" :title="t('addMarker')" :aria-label="t('addMarker')" @click="promptAddMarker">⚑</button>
-        <div class="param-item">
-          <span class="param-label">{{ t('speed') }}</span>
-          <span
-            class="param-val clickable"
-            title="Click to toggle playback speed"
-            @click="doc.speed = doc.speed === 1 ? 1.5 : doc.speed === 1.5 ? 0.5 : 1"
-          >
-            {{ doc.speed || 1 }}×
-          </span>
-        </div>
+        </label>
+        <button
+          class="param-pill speed-btn m3e-btn"
+          :title="t('speed')"
+          @click="doc.speed = doc.speed === 1 ? 1.5 : doc.speed === 1.5 ? 0.5 : 1"
+        >
+          <span class="param-val">{{ doc.speed || 1 }}×</span>
+        </button>
+        <button class="transport-btn icon m3e-btn" :title="t('addMarker')" :aria-label="t('addMarker')" @click="promptAddMarker">
+          <M3Icon name="flag" :size="15" />
+        </button>
       </div>
 
       <div class="transport-separator"></div>
 
-      <!-- Metronome & Count-in -->
-      <div class="transport-group">
+      <!-- Metronome & Count-in — Connected M3E Toggle Group -->
+      <div class="m3e-group transport-group">
         <button
           class="transport-btn toggle"
           :class="{ active: doc.metronome }"
+          :aria-pressed="doc.metronome"
           title="Metronome clicks on beats"
           @click="doc.metronome = !doc.metronome"
         >
-          {{ t('metronome') }}
+          <M3Icon name="metronome" :size="14" />
+          <span class="btn-label">{{ t('metronome') }}</span>
         </button>
         <button
           class="transport-btn toggle"
           :class="{ active: doc.countIn }"
+          :aria-pressed="doc.countIn"
           title="Count-in 1 bar before play"
           @click="doc.countIn = !doc.countIn"
         >
-          {{ t('countIn') }}
+          <M3Icon name="timer" :size="14" />
+          <span class="btn-label">{{ t('countIn') }}</span>
         </button>
       </div>
 
       <div class="transport-separator"></div>
 
-      <!-- Undo / Redo -->
-      <div class="transport-group">
-        <button class="transport-btn icon" :disabled="!canUndo()" title="Undo (Ctrl+Z)" @click="undo">↶</button>
-        <button class="transport-btn icon" :disabled="!canRedo()" title="Redo (Ctrl+Y)" @click="redo">↷</button>
+      <!-- Undo / Redo — Connected M3E Icon Group -->
+      <div class="m3e-group transport-group">
+        <button class="transport-btn icon" :disabled="!canUndo()" title="Undo (Ctrl+Z)" aria-label="Undo" @click="undo">
+          <M3Icon name="undo" :size="16" />
+        </button>
+        <button class="transport-btn icon" :disabled="!canRedo()" title="Redo (Ctrl+Y)" aria-label="Redo" @click="redo">
+          <M3Icon name="redo" :size="16" />
+        </button>
       </div>
 
       <div class="transport-separator"></div>
 
-      <!-- Master volume -->
+      <!-- Master volume — Android 16 M3E thick pill slider -->
       <div class="master-volume-box">
-        <span class="master-label">{{ t('volume') }}</span>
-        <div class="slider-wrapper">
-          <input
-            type="range"
-            min="0"
-            max="1"
-            step="0.01"
-            :value="doc.masterVolume ?? 0.8"
-            class="master-slider"
-            @input="onMasterVolumeChange"
-          />
-        </div>
+        <M3Icon name="volume" :size="15" class="vol-icon" />
+        <input
+          type="range"
+          min="0"
+          max="1"
+          step="0.01"
+          :value="doc.masterVolume ?? 0.8"
+          :aria-label="t('volume')"
+          class="master-slider"
+          @input="onMasterVolumeChange"
+        />
       </div>
       <div class="master-effects-action">
-        <button class="transport-btn icon" :class="{ active: hasActiveEffects(doc.project.masterEffects), 'fx-bypassed': doc.project.masterEffects?.bypass }"
-          :aria-label="t('fxMaster')" :title="t('fxMaster')" :aria-expanded="fxTarget === 'master'" @click="openMasterEffects">FX</button>
+        <button
+          class="transport-btn fx-pill m3e-btn"
+          :class="{ active: hasActiveEffects(doc.project.masterEffects), 'fx-bypassed': doc.project.masterEffects?.bypass }"
+          :aria-label="t('fxMaster')"
+          :title="t('fxMaster')"
+          :aria-expanded="fxTarget === 'master'"
+          @click="openMasterEffects"
+        >FX</button>
       </div>
 
       <div class="spacer"></div>
 
       <div class="studio-actions">
-        <button class="btn-tonal" @click="showSpeech = true">{{ t("speechTitle") }}</button>
-        <button class="btn-tonal" @click="showSinging = true">{{ t("singTitle") }}</button>
-        <button class="btn-export" title="Export song to WAV audio" @click="openExport">{{ t('export') }}</button>
+        <div class="m3e-group studio-group">
+          <button class="btn-tonal" @click="showSpeech = true">
+            <M3Icon name="mic" :size="15" />
+            <span>{{ t("speechTitle") }}</span>
+          </button>
+          <button class="btn-tonal" @click="showSinging = true">
+            <M3Icon name="music" :size="15" />
+            <span>{{ t("singTitle") }}</span>
+          </button>
+        </div>
+        <button class="btn-export m3e-btn" title="Export song to WAV audio" @click="openExport">
+          <M3Icon name="export" :size="15" />
+          <span>{{ t('export') }}</span>
+        </button>
       </div>
     </header>
 
@@ -1691,16 +1723,16 @@ body {
   overflow: hidden;
 }
 
-/* Transport panel — Material 3 + Matte Frosted Glass */
+/* Transport panel — Android M3E on Matte Frosted Glass */
 .transport-panel {
   height: 58px;
   flex: none;
   background: var(--m3-glass);
-  backdrop-filter: blur(var(--m3-blur)) saturate(112%);
-  -webkit-backdrop-filter: blur(var(--m3-blur)) saturate(112%);
+  backdrop-filter: blur(var(--m3-blur)) saturate(135%);
+  -webkit-backdrop-filter: blur(var(--m3-blur)) saturate(135%);
   border: 1px solid var(--m3-outline-variant);
   border-radius: var(--m3-radius-panel);
-  padding: 0 12px;
+  padding: 0 10px;
   display: flex;
   align-items: center;
   gap: 8px;
@@ -1710,33 +1742,32 @@ body {
 }
 
 .transport-group {
-  display: flex;
+  display: inline-flex;
   align-items: center;
-  gap: 4px;
 }
 
 .transport-separator {
   width: 1px;
-  height: 24px;
+  height: 22px;
   background: var(--m3-outline-variant);
+  flex: none;
 }
 
 .transport-btn {
-  height: 34px;
+  height: 36px;
   padding: 0 12px;
+  gap: 6px;
   border: 1px solid transparent;
-  border-radius: var(--m3-radius-control);
   background: var(--m3-surface-control);
   color: var(--text);
   font: inherit;
-  font-size: 12.5px;
+  font-size: 12px;
   font-weight: 500;
   cursor: pointer;
-  display: flex;
+  display: inline-flex;
   align-items: center;
   justify-content: center;
   white-space: nowrap;
-  transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease;
 }
 
 .transport-btn:hover:not(:disabled) {
@@ -1746,17 +1777,13 @@ body {
 .transport-btn.stop {
   width: 34px;
   padding: 0;
-  font-size: 12px;
-  border-radius: var(--m3-radius-pill);
 }
 
 .transport-btn.play {
-  width: 42px;
+  width: 44px;
   padding: 0;
-  border-radius: var(--m3-radius-pill);
   background: var(--m3-primary);
   color: var(--m3-on-primary);
-  font-size: 14px;
   font-weight: 700;
 }
 
@@ -1764,28 +1791,41 @@ body {
   background: color-mix(in srgb, var(--accent) 88%, white 12%);
 }
 
+/* Signature M3E shape morph when playback is active */
 .transport-btn.play.playing {
-  background: color-mix(in srgb, var(--accent) 82%, #e69d3b 18%);
+  border-radius: 12px !important;
+  background: color-mix(in srgb, var(--accent) 86%, #e69d3b 14%);
 }
 
 .transport-btn.loop {
   width: 34px;
   padding: 0;
-  border-radius: var(--m3-radius-pill);
+}
+
+.transport-btn.toggle {
+  padding: 0 11px;
 }
 
 .transport-btn.loop.active,
-.transport-btn.toggle.active {
+.transport-btn.toggle.active,
+.transport-btn.fx-pill.active {
   background: var(--m3-tonal-bg);
   color: var(--m3-on-primary-container);
-  border-color: color-mix(in srgb, var(--accent) 32%, transparent);
+  border-color: color-mix(in srgb, var(--accent) 36%, transparent);
 }
 
 .transport-btn.icon {
   width: 34px;
   padding: 0;
-  border-radius: var(--m3-radius-pill);
-  font-size: 14px;
+}
+
+.transport-btn.fx-pill {
+  height: 36px;
+  min-width: 38px;
+  padding: 0 10px;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
 }
 
 .transport-btn:disabled {
@@ -1793,116 +1833,152 @@ body {
   cursor: default;
 }
 
-/* Time display box */
+/* Time readout frosted pill */
 .time-display-box {
   background: var(--m3-surface-recessed);
   border: 1px solid var(--m3-outline-variant);
-  border-radius: var(--m3-radius-control);
-  padding: 4px 12px;
+  border-radius: var(--m3-radius-pill);
+  padding: 0 13px;
+  height: 36px;
   display: flex;
   flex-direction: column;
+  align-items: center;
   justify-content: center;
   font-variant-numeric: tabular-nums;
+  flex: none;
+  box-shadow: inset 0 1px 0 color-mix(in srgb, white 5%, transparent);
 }
 
 .time-val {
-  font-size: 15px;
+  font-size: 13.5px;
   font-weight: 600;
   color: var(--text);
-  letter-spacing: 0.01em;
-  line-height: 1.15;
+  line-height: 1.1;
 }
 
 .pos-val {
-  font-size: 10px;
+  font-size: 9.5px;
   font-weight: 500;
   color: var(--m3-text-subtle);
-  letter-spacing: 0.03em;
-  line-height: 1.2;
+  line-height: 1.15;
 }
 
-/* Parameters */
+/* Timing pills: Tempo, Signature (unclipped!), Speed, Marker */
 .transport-params {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 4px;
+  flex: none;
 }
 
-.param-item {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
+.param-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 36px;
+  padding: 0 10px;
+  background: var(--m3-surface-control);
+  border: 1px solid var(--m3-outline-variant);
+  border-radius: var(--m3-radius-pill);
+  box-sizing: border-box;
+  cursor: text;
+}
+
+.param-pill.sig-pill {
+  padding-inline: 10px 6px;
+  cursor: pointer;
+}
+
+.param-pill.speed-btn {
+  padding: 0 11px;
+  border-color: var(--m3-outline-variant);
+  color: var(--m3-on-primary-container);
+  font: inherit;
+  cursor: pointer;
+}
+
+.param-pill.speed-btn:hover {
+  background: var(--m3-surface-control-hover);
 }
 
 .param-label {
   font-size: 10px;
   font-weight: 500;
   color: var(--m3-text-subtle);
+  white-space: nowrap;
 }
 
 .param-val {
-  font-size: 12.5px;
-  font-weight: 600;
-  color: var(--text);
-  font-variant-numeric: tabular-nums;
-}
-
-.param-val.clickable {
-  cursor: pointer;
-  color: var(--accent);
-}
-
-.param-input {
-  width: 50px;
-  height: 22px;
-  background: var(--m3-surface-control);
-  border: 1px solid var(--m3-outline-variant);
-  border-radius: var(--m3-radius-chip);
-  color: var(--text);
-  font: inherit;
   font-size: 12px;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
-  padding: 0 5px;
+}
+
+.param-input {
+  width: 44px;
+  height: 22px;
+  background: transparent;
+  border: none;
+  color: var(--text);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  padding: 0;
+  text-align: center;
   outline: none;
 }
 
-.param-input.sig-select {
-  width: 48px;
+.param-input::-webkit-inner-spin-button,
+.param-input::-webkit-outer-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
 }
 
-.param-input:focus {
-  border-color: color-mix(in srgb, var(--accent) 55%, transparent);
+/* Fully unclipped time signature select with crisp SVG chevron */
+.param-select {
+  -webkit-appearance: none;
+  appearance: none;
+  min-width: 42px;
+  height: 24px;
+  padding: 0 18px 0 4px;
+  border: none;
+  background-color: transparent;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='%23b5b5b5'%3E%3Cpath d='M7 10l5 5 5-5z'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 2px center;
+  color: var(--text);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+  outline: none;
 }
 
-/* Master volume */
+/* Master volume — Android 16 M3E thick pill slider */
 .master-volume-box {
   display: flex;
-  flex-direction: column;
-  gap: 4px;
-  width: 98px;
+  align-items: center;
+  gap: 6px;
+  width: 102px;
+  flex: none;
+}
+
+.vol-icon {
+  color: var(--m3-text-muted);
 }
 
 .master-effects-action {
   flex: none;
   margin-inline-start: 4px;
-  padding-inline-start: 10px;
+  padding-inline-start: 8px;
   border-inline-start: 1px solid var(--m3-outline-variant);
 }
 
-.master-label {
-  font-size: 10px;
-  font-weight: 500;
-  color: var(--m3-text-subtle);
-}
-
-.slider-wrapper {
-  display: flex;
-  align-items: center;
-}
-
 .master-slider {
-  width: 100%;
+  flex: 1;
+  min-width: 0;
 }
 
 .spacer {
@@ -1913,35 +1989,36 @@ body {
   display: flex;
   align-items: center;
   gap: 6px;
+  flex: none;
 }
 
-/* M3 Tonal pill buttons for secondary studio actions */
+/* M3E Connected Tonal Pair for Speech & Singing */
 .btn-tonal {
   height: 36px;
-  padding: 0 14px;
+  padding: 0 12px;
+  gap: 6px;
   border: 1px solid var(--m3-outline-variant);
-  border-radius: var(--m3-radius-pill);
   background: var(--m3-tonal-bg);
   color: var(--text);
   font: inherit;
-  font-size: 12.5px;
+  font-size: 12px;
   font-weight: 500;
   white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
   cursor: pointer;
-  transition: background-color 0.14s ease, border-color 0.14s ease;
 }
 
 .btn-tonal:hover {
   background: var(--m3-tonal-bg-hover);
-  border-color: color-mix(in srgb, var(--accent) 32%, transparent);
+  border-color: color-mix(in srgb, var(--accent) 34%, transparent);
 }
 
-/* Single M3 Filled Primary pill for Export */
+/* Single M3E Filled Primary Pill for Export */
 .btn-export {
   height: 36px;
-  padding: 0 18px;
+  padding: 0 16px;
   border: none;
-  border-radius: var(--m3-radius-pill);
   background: var(--m3-primary);
   color: var(--m3-on-primary);
   font: inherit;
@@ -1949,11 +2026,39 @@ body {
   font-weight: 600;
   white-space: nowrap;
   cursor: pointer;
-  transition: background-color 0.14s ease;
 }
 
 .btn-export:hover {
   background: color-mix(in srgb, var(--accent) 88%, white 12%);
+}
+
+/* Compact 1280px safeguard so Russian labels & Export never clip */
+@media (max-width: 1380px) {
+  .transport-panel {
+    gap: 5px;
+    padding: 0 8px;
+  }
+  .param-pill .param-label {
+    display: none;
+  }
+  .param-pill {
+    padding: 0 8px;
+  }
+  .param-pill.sig-pill {
+    padding-inline: 8px 4px;
+  }
+  .transport-btn.toggle {
+    padding: 0 8px;
+  }
+  .btn-tonal {
+    padding: 0 10px;
+  }
+  .btn-export {
+    padding: 0 12px;
+  }
+  .master-volume-box {
+    width: 78px;
+  }
 }
 
 /* Arrangement Middle Section */
@@ -1965,8 +2070,8 @@ body {
   flex: 1;
   min-height: 0;
   background: var(--m3-glass);
-  backdrop-filter: blur(var(--m3-blur)) saturate(112%);
-  -webkit-backdrop-filter: blur(var(--m3-blur)) saturate(112%);
+  backdrop-filter: blur(var(--m3-blur)) saturate(135%);
+  -webkit-backdrop-filter: blur(var(--m3-blur)) saturate(135%);
   border: 1px solid var(--m3-outline-variant);
   border-radius: var(--m3-radius-panel);
   box-shadow: var(--m3-shadow-panel);

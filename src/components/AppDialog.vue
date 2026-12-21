@@ -235,8 +235,8 @@ function pick(id: string) {
   display: flex;
   flex-direction: column;
   background: var(--m3-glass-elevated);
-  backdrop-filter: blur(var(--m3-blur-dialog)) saturate(118%);
-  -webkit-backdrop-filter: blur(var(--m3-blur-dialog)) saturate(118%);
+  backdrop-filter: blur(var(--m3-blur-dialog)) saturate(140%);
+  -webkit-backdrop-filter: blur(var(--m3-blur-dialog)) saturate(140%);
   color: var(--text);
   border: 1px solid var(--m3-outline);
   border-radius: var(--m3-radius-dialog);
@@ -305,11 +305,11 @@ input,
 select {
   flex: 1;
   min-width: 0;
-  height: 28px;
-  padding: 0 8px;
-  border: 1px solid color-mix(in srgb, var(--text) 25%, transparent);
-  border-radius: 4px;
-  background: color-mix(in srgb, var(--panel) 90%, var(--text));
+  height: 32px;
+  padding: 0 12px;
+  border: 1px solid var(--m3-outline-variant);
+  border-radius: var(--m3-radius-control);
+  background: var(--m3-surface-recessed);
   color: var(--text);
   font: inherit;
 }

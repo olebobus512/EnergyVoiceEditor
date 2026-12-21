@@ -231,11 +231,11 @@ onUnmounted(() => {
   align-items: center;
   height: 44px;
   background: var(--m3-glass);
-  backdrop-filter: blur(var(--m3-blur)) saturate(112%);
-  -webkit-backdrop-filter: blur(var(--m3-blur)) saturate(112%);
+  backdrop-filter: blur(var(--m3-blur)) saturate(135%);
+  -webkit-backdrop-filter: blur(var(--m3-blur)) saturate(135%);
   border: 1px solid var(--m3-outline-variant);
-  border-radius: var(--m3-radius-panel);
-  padding: 0 14px;
+  border-radius: 18px;
+  padding: 0 12px;
   color: var(--text);
   font-size: 13px;
   user-select: none;
@@ -304,8 +304,8 @@ onUnmounted(() => {
   overflow-y: auto;
   padding: 6px;
   background: var(--m3-glass-elevated);
-  backdrop-filter: blur(var(--m3-blur-dialog)) saturate(118%);
-  -webkit-backdrop-filter: blur(var(--m3-blur-dialog)) saturate(118%);
+  backdrop-filter: blur(var(--m3-blur-dialog)) saturate(140%);
+  -webkit-backdrop-filter: blur(var(--m3-blur-dialog)) saturate(140%);
   border: 1px solid var(--m3-outline);
   border-radius: var(--m3-radius-menu);
   box-shadow: var(--m3-shadow-menu);

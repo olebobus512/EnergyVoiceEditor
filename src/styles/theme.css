@@ -1,50 +1,63 @@
-/* Material 3 + Matte Frosted Glass design tokens for Energy Voice Editor.
-   All tones derive from --background, --panel, --bar, --button, --text, --accent
-   so concept, light, ocean, and custom themes stay harmonious automatically. */
+/* Android Material 3 Expressive (M3E) + Matte Frosted Glass design system.
+   Derived from --background, --panel, --bar, --button, --text, and --accent so
+   concept, light, ocean, and custom themes all adapt seamlessly. */
 
 :root {
-  /* M3 + Matte Glass surfaces (diffused frosted, no glossy specular bubbles) */
-  --m3-glass: color-mix(in srgb, var(--panel) 74%, transparent);
-  --m3-glass-strong: color-mix(in srgb, var(--panel) 84%, transparent);
-  --m3-glass-subtle: color-mix(in srgb, var(--panel) 52%, transparent);
-  --m3-glass-elevated: color-mix(in srgb, var(--panel) 86%, var(--text) 4%);
-  --m3-surface-recessed: color-mix(in srgb, var(--background) 62%, transparent);
-  --m3-surface-control: color-mix(in srgb, var(--text) 6%, transparent);
-  --m3-surface-control-hover: color-mix(in srgb, var(--text) 11%, transparent);
-  --m3-surface-control-active: color-mix(in srgb, var(--text) 15%, transparent);
+  /* Matte Frosted Glass surfaces — diffused translucency with tactile rim edges */
+  --m3-glass: color-mix(in srgb, var(--panel) 62%, transparent);
+  --m3-glass-strong: color-mix(in srgb, var(--panel) 78%, transparent);
+  --m3-glass-subtle: color-mix(in srgb, var(--panel) 44%, transparent);
+  --m3-glass-elevated: color-mix(in srgb, var(--panel) 82%, var(--text) 3%);
+  --m3-surface-recessed: color-mix(in srgb, var(--background) 52%, transparent);
+  --m3-surface-control: color-mix(in srgb, var(--text) 7%, transparent);
+  --m3-surface-control-hover: color-mix(in srgb, var(--text) 12%, transparent);
+  --m3-surface-control-active: color-mix(in srgb, var(--text) 16%, transparent);
 
-  /* M3 tonal accent containers */
+  /* Matte glass inner rim (top catchlight + subtle bottom depth, NOT glossy liquid) */
+  --m3-glass-rim:
+    inset 0 1px 0 color-mix(in srgb, white 13%, transparent),
+    inset 0 -1px 0 color-mix(in srgb, white 3%, transparent);
+  --m3-glass-rim-strong:
+    inset 0 1px 0 color-mix(in srgb, white 18%, transparent),
+    inset 0 -1px 0 color-mix(in srgb, white 5%, transparent);
+
+  /* M3E tonal accent roles */
   --m3-primary: var(--accent);
   --m3-on-primary: #1a1508;
-  --m3-primary-container: color-mix(in srgb, var(--accent) 18%, var(--panel) 82%);
+  --m3-primary-container: color-mix(in srgb, var(--accent) 20%, var(--panel) 80%);
   --m3-on-primary-container: color-mix(in srgb, var(--accent) 88%, var(--text) 12%);
-  --m3-tonal-bg: color-mix(in srgb, var(--accent) 11%, color-mix(in srgb, var(--text) 5%, transparent));
-  --m3-tonal-bg-hover: color-mix(in srgb, var(--accent) 18%, color-mix(in srgb, var(--text) 8%, transparent));
+  --m3-tonal-bg: color-mix(in srgb, var(--accent) 16%, color-mix(in srgb, var(--text) 5%, transparent));
+  --m3-tonal-bg-hover: color-mix(in srgb, var(--accent) 24%, color-mix(in srgb, var(--text) 8%, transparent));
 
-  /* M3 hairline outlines */
-  --m3-outline-variant: color-mix(in srgb, var(--text) 10%, transparent);
-  --m3-outline: color-mix(in srgb, var(--text) 18%, transparent);
-  --m3-outline-strong: color-mix(in srgb, var(--text) 28%, transparent);
-  --m3-text-muted: color-mix(in srgb, var(--text) 62%, transparent);
-  --m3-text-subtle: color-mix(in srgb, var(--text) 44%, transparent);
+  /* M3E outlines & ink */
+  --m3-outline-variant: color-mix(in srgb, var(--text) 11%, transparent);
+  --m3-outline: color-mix(in srgb, var(--text) 19%, transparent);
+  --m3-outline-strong: color-mix(in srgb, var(--text) 30%, transparent);
+  --m3-text-muted: color-mix(in srgb, var(--text) 68%, transparent);
+  --m3-text-subtle: color-mix(in srgb, var(--text) 48%, transparent);
   --m3-danger: #d96b6b;
 
-  /* M3 elevation (soft diffused depth, zero neon glow) */
-  --m3-shadow-panel: 0 4px 24px rgba(0, 0, 0, 0.22);
-  --m3-shadow-dialog: 0 24px 64px rgba(0, 0, 0, 0.42);
-  --m3-shadow-menu: 0 12px 32px rgba(0, 0, 0, 0.36);
+  /* Diffused shadows */
+  --m3-shadow-panel: 0 8px 32px rgba(0, 0, 0, 0.28), var(--m3-glass-rim);
+  --m3-shadow-dialog: 0 28px 72px rgba(0, 0, 0, 0.5), var(--m3-glass-rim-strong);
+  --m3-shadow-menu: 0 14px 38px rgba(0, 0, 0, 0.44), var(--m3-glass-rim-strong);
 
-  /* M3 radii */
-  --m3-radius-panel: 16px;
-  --m3-radius-dialog: 24px;
-  --m3-radius-menu: 14px;
-  --m3-radius-control: 10px;
-  --m3-radius-chip: 6px;
+  /* M3E Expressive geometry */
+  --m3-radius-panel: 20px;
+  --m3-radius-dialog: 28px;
+  --m3-radius-menu: 18px;
+  --m3-radius-control: 12px;
+  --m3-radius-chip: 8px;
+  --m3-radius-connected-inner: 6px;
   --m3-radius-pill: 999px;
 
   /* Matte frost blur */
-  --m3-blur: 20px;
-  --m3-blur-dialog: 26px;
+  --m3-blur: 26px;
+  --m3-blur-dialog: 32px;
+
+  /* M3E Expressive Spring & Fast Motion */
+  --m3e-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+  --m3e-fast: cubic-bezier(0.2, 0, 0, 1);
 
   font-family: "Segoe UI Variable", "Segoe UI", "Inter", system-ui, -apple-system, sans-serif;
   color: var(--text);
@@ -66,79 +79,271 @@ body {
   text-rendering: optimizeLegibility;
 }
 
-/* Diffused matte studio canvas behind translucent panels */
+/* Rich yet calm ambient studio canvas so matte frosted glass visibly diffuses depth */
 .app {
-  background-color: var(--background);
+  position: relative;
+  background-color: color-mix(in srgb, var(--background) 92%, black 8%);
   background-image:
-    radial-gradient(ellipse 80% 55% at 12% 0%, color-mix(in srgb, var(--accent) 8%, transparent), transparent 62%),
-    radial-gradient(ellipse 70% 60% at 88% 100%, color-mix(in srgb, var(--text) 5%, transparent), transparent 60%),
-    radial-gradient(ellipse 60% 50% at 50% 48%, color-mix(in srgb, var(--panel) 58%, transparent), transparent 72%);
+    radial-gradient(ellipse 68% 48% at 14% 4%, color-mix(in srgb, var(--accent) 18%, transparent), transparent 60%),
+    radial-gradient(ellipse 56% 52% at 88% 12%, color-mix(in srgb, #6e7fa8 15%, transparent), transparent 58%),
+    radial-gradient(ellipse 62% 52% at 78% 92%, color-mix(in srgb, var(--accent) 12%, transparent), transparent 60%),
+    radial-gradient(ellipse 58% 52% at 18% 88%, color-mix(in srgb, #5e6b85 13%, transparent), transparent 58%);
 }
 
-/* Accessible M3 focus ring */
+/* Subtle etched-glass micro-grain texture overlay */
+.app::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 0;
+  opacity: 0.028;
+  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 180 180' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+}
+
+.app > * {
+  position: relative;
+  z-index: 1;
+}
+
+/* Keep the top menu bar stacked above the transport/workspace so dropdowns never clip behind frosted panes */
+.app > nav.menubar {
+  z-index: 30;
+}
+
+/* Accessible focus ring */
 :focus-visible {
-  outline: 2px solid color-mix(in srgb, var(--accent) 82%, transparent);
+  outline: 2px solid color-mix(in srgb, var(--accent) 85%, transparent);
   outline-offset: 2px;
 }
 
-/* Global Material 3 sliders — removes harsh default Chromium blue */
+/* =====================================================================
+   Android Material 3 Expressive (M3E) Connected Button Groups
+   Shape-morphs on hover, press, and active/selected states.
+   ===================================================================== */
+.m3e-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  flex: none;
+}
+
+.m3e-group > button,
+.m3e-group > select,
+.m3e-group > .m3e-seg {
+  border-radius: var(--m3-radius-connected-inner);
+  transition:
+    border-radius 240ms var(--m3e-spring),
+    background-color 140ms var(--m3e-fast),
+    color 140ms var(--m3e-fast),
+    border-color 140ms var(--m3e-fast),
+    transform 160ms var(--m3e-spring);
+}
+
+.m3e-group > :first-child {
+  border-start-start-radius: var(--m3-radius-pill);
+  border-end-start-radius: var(--m3-radius-pill);
+}
+
+.m3e-group > :last-child {
+  border-start-end-radius: var(--m3-radius-pill);
+  border-end-end-radius: var(--m3-radius-pill);
+}
+
+.m3e-group > button:active:not(:disabled),
+.m3e-group > .m3e-seg:active {
+  border-radius: 10px;
+  transform: scale(0.96);
+}
+
+.m3e-group > button.active,
+.m3e-group > button[aria-pressed="true"],
+.m3e-group > button.on {
+  border-radius: var(--m3-radius-pill);
+}
+
+/* Standalone M3E expressive button press morph */
+.m3e-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  border-radius: var(--m3-radius-pill);
+  transition:
+    border-radius 220ms var(--m3e-spring),
+    background-color 140ms var(--m3e-fast),
+    border-color 140ms var(--m3e-fast),
+    transform 160ms var(--m3e-spring);
+}
+
+.m3e-btn:active:not(:disabled) {
+  border-radius: 11px;
+  transform: scale(0.96);
+}
+
+/* =====================================================================
+   Android 16 M3E Sliders (thick pill track + vertical pill handle)
+   ===================================================================== */
 input[type="range"] {
   -webkit-appearance: none;
   appearance: none;
   background: transparent;
   cursor: pointer;
   margin: 0;
+  height: 20px;
 }
 
 input[type="range"]:focus-visible {
-  outline: 2px solid color-mix(in srgb, var(--accent) 70%, transparent);
-  outline-offset: 3px;
+  outline: 2px solid color-mix(in srgb, var(--accent) 75%, transparent);
+  outline-offset: 2px;
   border-radius: var(--m3-radius-pill);
 }
 
 input[type="range"]::-webkit-slider-runnable-track {
-  height: 4px;
+  height: 8px;
   border-radius: var(--m3-radius-pill);
-  background: color-mix(in srgb, var(--text) 16%, transparent);
+  background: color-mix(in srgb, var(--text) 14%, transparent);
+  box-shadow: inset 0 1px 0 color-mix(in srgb, black 20%, transparent);
 }
 
 input[type="range"]::-webkit-slider-thumb {
   -webkit-appearance: none;
   appearance: none;
-  width: 12px;
-  height: 12px;
-  margin-top: -4px;
+  width: 6px;
+  height: 18px;
+  margin-top: -5px;
   border-radius: var(--m3-radius-pill);
   background: var(--accent);
-  border: 2px solid color-mix(in srgb, var(--panel) 90%, var(--background));
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.32);
-  transition: transform 0.12s ease;
+  box-shadow: 0 0 0 2.5px color-mix(in srgb, var(--panel) 88%, var(--background));
+  transition: transform 180ms var(--m3e-spring);
 }
 
 input[type="range"]:hover::-webkit-slider-thumb {
-  transform: scale(1.16);
+  transform: scaleY(1.12) scaleX(1.15);
+}
+
+input[type="range"]:active::-webkit-slider-thumb {
+  transform: scaleX(0.85) scaleY(1.18);
 }
 
 input[type="range"]:disabled {
-  opacity: 0.4;
+  opacity: 0.38;
   cursor: default;
 }
 
-/* Vertical mixer faders need centered thumb along X */
+/* Compact M3E slider variant for track headers */
+.level input[type="range"] {
+  height: 14px;
+}
+
+.level input[type="range"]::-webkit-slider-runnable-track {
+  height: 5px;
+}
+
+.level input[type="range"]::-webkit-slider-thumb {
+  width: 5px;
+  height: 13px;
+  margin-top: -4px;
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--panel) 88%, var(--background));
+}
+
+/* Vertical mixer faders */
+input[type="range"].v-fader {
+  height: 100%;
+  width: 22px;
+}
+
 input[type="range"].v-fader::-webkit-slider-runnable-track {
-  width: 4px;
+  width: 8px;
   height: 100%;
 }
 
 input[type="range"].v-fader::-webkit-slider-thumb {
+  width: 18px;
+  height: 6px;
   margin-top: 0;
-  margin-left: -4px;
+  margin-left: -5px;
 }
 
-/* Checkboxes & progress */
-input[type="checkbox"],
+/* =====================================================================
+   Android M3E Pill Switches (real <input type="checkbox"> for a11y/tests)
+   ===================================================================== */
+input[type="checkbox"] {
+  -webkit-appearance: none;
+  appearance: none;
+  position: relative;
+  display: inline-block;
+  flex: none;
+  width: 38px;
+  height: 22px;
+  margin: 0;
+  border-radius: var(--m3-radius-pill);
+  background: var(--m3-surface-control-hover);
+  border: 1.5px solid var(--m3-outline);
+  cursor: pointer;
+  vertical-align: middle;
+  transition:
+    background-color 180ms var(--m3e-fast),
+    border-color 180ms var(--m3e-fast);
+}
+
+input[type="checkbox"]::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 4px;
+  width: 12px;
+  height: 12px;
+  border-radius: var(--m3-radius-pill);
+  background: var(--m3-text-muted);
+  transform: translateY(-50%);
+  transition:
+    transform 240ms var(--m3e-spring),
+    width 180ms var(--m3e-spring),
+    height 180ms var(--m3e-spring),
+    background-color 140ms var(--m3e-fast);
+}
+
+input[type="checkbox"]:checked {
+  background: var(--m3-primary);
+  border-color: var(--m3-primary);
+}
+
+input[type="checkbox"]:checked::after {
+  width: 16px;
+  height: 16px;
+  background: var(--m3-on-primary);
+  transform: translate(14px, -50%);
+}
+
+input[type="checkbox"]:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+/* M3E progress bar */
 progress {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 6px;
+  border-radius: var(--m3-radius-pill);
+  overflow: hidden;
   accent-color: var(--accent);
+}
+
+progress::-webkit-progress-bar {
+  background: color-mix(in srgb, var(--text) 12%, transparent);
+  border-radius: var(--m3-radius-pill);
+}
+
+progress::-webkit-progress-value {
+  background: var(--accent);
+  border-radius: var(--m3-radius-pill);
+}
+
+/* Custom select chevron (prevents native clipped arrow on Windows) */
+select {
+  color-scheme: dark;
 }
 
 /* Subtle studio scrollbars */
@@ -156,14 +361,20 @@ progress {
   border: 2px solid transparent;
   background-clip: padding-box;
   border-radius: var(--m3-radius-pill);
-  background-color: color-mix(in srgb, var(--text) 16%, transparent);
+  background-color: color-mix(in srgb, var(--text) 18%, transparent);
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background-color: color-mix(in srgb, var(--text) 28%, transparent);
+  background-color: color-mix(in srgb, var(--text) 32%, transparent);
 }
 
-/* Respect OS reduced transparency preference */
+/* Shared matte frosted modal backdrop */
+.overlay {
+  backdrop-filter: blur(14px) saturate(118%);
+  -webkit-backdrop-filter: blur(14px) saturate(118%);
+}
+
+/* Respect OS reduced transparency / motion preferences */
 @media (prefers-reduced-transparency: reduce) {
   :root {
     --m3-glass: var(--panel);
@@ -173,10 +384,18 @@ progress {
     --m3-blur: 0px;
     --m3-blur-dialog: 0px;
   }
+  .overlay {
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
 }
 
-/* Shared matte frosted modal backdrop */
-.overlay {
-  backdrop-filter: blur(10px) saturate(110%);
-  -webkit-backdrop-filter: blur(10px) saturate(110%);
+@media (prefers-reduced-motion: reduce) {
+  .m3e-group > *,
+  .m3e-btn,
+  input[type="range"]::-webkit-slider-thumb,
+  input[type="checkbox"],
+  input[type="checkbox"]::after {
+    transition: none !important;
+  }
 }

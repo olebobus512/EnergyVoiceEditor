@@ -103,7 +103,7 @@ function inputValue(event: Event): string {
       <div class="dialog-body">
         <section>
           <h3>{{ t("language") }}</h3>
-          <div class="row">
+          <div class="m3e-group row">
             <button
               v-for="locale in LOCALES"
               :key="locale.code"
@@ -119,14 +119,16 @@ function inputValue(event: Event): string {
           <h3>{{ t("theme") }}</h3>
           <div class="row">
             <span class="label">{{ t("preset") }}</span>
-            <button
-              v-for="preset in PRESET_IDS"
-              :key="preset"
-              class="btn"
-              :class="{ active: draft.theme.preset === preset }"
-              :disabled="preset === 'custom'"
-              @click="applyPreset(preset as Exclude<Preset, 'custom'>)"
-            >{{ t(PRESET_LABELS[preset]) }}</button>
+            <div class="m3e-group">
+              <button
+                v-for="preset in PRESET_IDS"
+                :key="preset"
+                class="btn"
+                :class="{ active: draft.theme.preset === preset }"
+                :disabled="preset === 'custom'"
+                @click="applyPreset(preset as Exclude<Preset, 'custom'>)"
+              >{{ t(PRESET_LABELS[preset]) }}</button>
+            </div>
           </div>
         </section>
 
@@ -138,13 +140,15 @@ function inputValue(event: Event): string {
           </div>
           <div class="row" style="margin-top: 8px;">
             <span class="label">{{ t("uiScale") }}</span>
-            <button
-              v-for="scale in UI_SCALES"
-              :key="scale"
-              class="btn"
-              :class="{ active: Math.abs((draft.workspace.uiScale ?? 1) - scale) < 0.01 }"
-              @click="draft.workspace.uiScale = scale"
-            >{{ Math.round(scale * 100) }}%</button>
+            <div class="m3e-group">
+              <button
+                v-for="scale in UI_SCALES"
+                :key="scale"
+                class="btn"
+                :class="{ active: Math.abs((draft.workspace.uiScale ?? 1) - scale) < 0.01 }"
+                @click="draft.workspace.uiScale = scale"
+              >{{ Math.round(scale * 100) }}%</button>
+            </div>
           </div>
         </section>
 
@@ -214,18 +218,36 @@ function inputValue(event: Event): string {
 }
 
 .dialog {
-  width: min(620px, 92vw);
+  width: min(640px, 92vw);
   max-height: 86vh;
   display: flex;
   flex-direction: column;
   background: var(--m3-glass-elevated);
-  backdrop-filter: blur(var(--m3-blur-dialog)) saturate(118%);
-  -webkit-backdrop-filter: blur(var(--m3-blur-dialog)) saturate(118%);
+  backdrop-filter: blur(var(--m3-blur-dialog)) saturate(140%);
+  -webkit-backdrop-filter: blur(var(--m3-blur-dialog)) saturate(140%);
   color: var(--text);
   border: 1px solid var(--m3-outline);
   border-radius: var(--m3-radius-dialog);
   overflow: hidden;
   box-shadow: var(--m3-shadow-dialog);
+}
+
+.dialog .btn {
+  border: 1px solid var(--m3-outline-variant);
+  background: var(--m3-surface-control);
+  color: var(--text);
+  padding: 7px 14px;
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.dialog .btn.active {
+  background: var(--m3-primary);
+  color: var(--m3-on-primary);
+  border-color: transparent;
+  font-weight: 600;
 }
 
 .audio-grid {

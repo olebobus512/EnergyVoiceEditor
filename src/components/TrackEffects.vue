@@ -516,8 +516,8 @@ function meterScale(peak: number) {
   margin-inline-start: 8px;
   color: var(--text);
   background: var(--m3-glass);
-  backdrop-filter: blur(var(--m3-blur)) saturate(112%);
-  -webkit-backdrop-filter: blur(var(--m3-blur)) saturate(112%);
+  backdrop-filter: blur(var(--m3-blur)) saturate(135%);
+  -webkit-backdrop-filter: blur(var(--m3-blur)) saturate(135%);
   border: 1px solid var(--m3-outline-variant);
   border-radius: var(--m3-radius-panel);
   box-shadow: var(--m3-shadow-panel);
@@ -532,11 +532,11 @@ h2 { margin: 3px 0 0; font-size: 19px; overflow-wrap: anywhere; }
 h3 { margin: 0; font-size: 14px; flex: 1; }
 button, select, input { font: inherit; accent-color: var(--accent); }
 button, select, input:not([type=checkbox], [type=range]) {
-  padding: 6px 8px;
-  border: 1px solid var(--bar);
-  border-radius: 5px;
-  background: var(--button);
-  color: var(--button-text);
+  padding: 6px 10px;
+  border: 1px solid var(--m3-outline-variant);
+  border-radius: var(--m3-radius-pill);
+  background: var(--m3-surface-control);
+  color: var(--text);
 }
 button:not(:disabled), summary { cursor: pointer; }
 button:not(:disabled):hover, button[aria-pressed=true], button[aria-expanded=true] { border-color: var(--accent); }
@@ -544,7 +544,7 @@ button:focus-visible, select:focus-visible, input:focus-visible, summary:focus-v
 button:disabled, .synced { opacity: .48; }
 .icon { min-width: 26px; min-height: 26px; padding: 2px 5px; font-size: 14px; }
 .accent { color: var(--accent); }
-.meters { margin-bottom: 10px; padding: 7px 8px; background: var(--background); border-radius: 5px; }
+.meters { margin-bottom: 10px; padding: 9px 12px; background: var(--m3-surface-recessed); border: 1px solid var(--m3-outline-variant); border-radius: 14px; }
 .meter + .meter { margin-top: 4px; }
 .meter span:first-child { width: 60px; }
 .meter meter { flex: 1; width: 0; height: 9px; }
@@ -555,7 +555,7 @@ button:disabled, .synced { opacity: .48; }
 .meter meter.clipping::-webkit-meter-optimum-value { background: var(--text); }
 .clip-indicator { color: var(--accent); }
 .toolbar, .tools { margin: 8px 0; flex-wrap: wrap; }
-.catalog, .editor, .presets { background: var(--background); border-radius: 6px; padding: 9px; }
+.catalog, .editor, .presets { background: var(--m3-surface-recessed); border: 1px solid var(--m3-outline-variant); border-radius: 14px; padding: 10px 12px; }
 .catalog { margin-bottom: 8px; }
 .catalog input { width: 0; flex: 1; }
 .catalog select { max-width: 46%; }
