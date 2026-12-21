@@ -2,7 +2,16 @@ import { reactive } from "vue";
 import { isHexColor, pickDefaultColor, TRACK_PALETTE } from "./trackColors";
 import { emptyChain, newEffect, parseEffectPresets, parseEffects, type EffectChain, type EffectPreset } from "./effects";
 
-export type TrackType = "voice" | "audio" | "instrument" | "midi";
+export type TrackType = "voice" | "audio" | "instrument" | "midi" | "automation";
+
+export interface VibratoSettings {
+  /** Depth in semitones (0..2). */
+  depth: number;
+  /** Rate in Hz (0.1..12). */
+  rate: number;
+  /** Delay before vibrato onset in seconds (0..2). */
+  delay: number;
+}
 
 export interface Note {
   id: string;
@@ -11,6 +20,27 @@ export interface Note {
   start: number;
   duration: number;
   lyric: string;
+  /** Optional explicit phoneme override (e.g. "[hh eh l ow]"). */
+  phonemes?: string;
+  /** Optional per-note pitch bend curve (time in 0..1 normalized note length, value in semitones -12..12). */
+  pitchBend?: ExpressionPoint[];
+  /** Optional per-note vibrato. */
+  vibrato?: VibratoSettings;
+  /** Optional portamento glide time in seconds from the previous note (0..1). */
+  portamento?: number;
+}
+
+export interface TimelineMarker {
+  id: string;
+  name: string;
+  /** Time position on the timeline in seconds. */
+  time: number;
+  color?: string;
+}
+
+export interface AutomationTarget {
+  trackId: string;
+  param: "volume" | "pan";
 }
 
 export interface ExpressionPoint {
@@ -47,15 +77,20 @@ export interface Track {
   muted: boolean;
   solo: boolean;
   clips: Clip[];
+  /** Present when type === "automation". */
+  automationTarget?: AutomationTarget;
+  /** Time (seconds) -> normalized value (0..2 for volume, -1..1 for pan). */
+  automationPoints?: ExpressionPoint[];
 }
 
 export interface Project {
-  version: 2;
+  version: 3;
   name: string;
   sampleRate: number;
   tempo?: number;
   timeSignature?: [number, number];
   tracks: Track[];
+  markers?: TimelineMarker[];
   masterEffects?: EffectChain;
   effectPresets?: EffectPreset[];
 }
@@ -76,11 +111,12 @@ export function acceptsClips(type: TrackType): boolean {
 
 export function emptyProject(name = "Untitled"): Project {
   return {
-    version: 2,
+    version: 3,
     name,
     sampleRate: 48000,
     tempo: 120,
     timeSignature: [4, 4],
+    markers: [],
     tracks: [
       {
         id: "track-1",
@@ -105,6 +141,7 @@ export const doc = reactive({
   selectedTrack: null as string | null,
   selectedClips: [] as string[],
   selectedNote: null as string | null,
+  selectedNotes: [] as string[],
   activeClipId: null as string | null,
   clipboard: [] as Clip[],
   playhead: 0,
@@ -170,6 +207,7 @@ export function resetProject(project: Project, path: string | null) {
   doc.selectedClips = [];
   doc.activeClipId = null;
   doc.selectedNote = null;
+  doc.selectedNotes = [];
   doc.playhead = 0;
   history.past = [];
   history.future = [];
@@ -501,6 +539,54 @@ export function serializeProject(): string {
 }
 
 /** Validates the shape of a loaded project file. Throws with a readable message when it is not a project. */
+export function addMarker(time: number, name = "Marker", color = "#F2CD65"): string {
+  const id = newId();
+  mutate(() => {
+    doc.project.markers = doc.project.markers ?? [];
+    doc.project.markers.push({ id, name: name.trim() || "Marker", time: Math.max(0, time), color });
+    doc.project.markers.sort((a, b) => a.time - b.time);
+  });
+  return id;
+}
+
+export function renameMarker(id: string, name: string) {
+  mutate(() => {
+    const marker = doc.project.markers?.find((m) => m.id === id);
+    if (marker) marker.name = name.trim() || marker.name;
+  });
+}
+
+export function deleteMarker(id: string) {
+  mutate(() => {
+    if (!doc.project.markers) return;
+    doc.project.markers = doc.project.markers.filter((m) => m.id !== id);
+  });
+}
+
+export function setSelectedNotes(ids: string[]) {
+  doc.selectedNotes = Array.from(new Set(ids));
+  doc.selectedNote = doc.selectedNotes[0] ?? null;
+}
+
+export function toggleNoteSelection(id: string) {
+  if (doc.selectedNotes.includes(id)) {
+    setSelectedNotes(doc.selectedNotes.filter((n) => n !== id));
+  } else {
+    setSelectedNotes([...doc.selectedNotes, id]);
+  }
+}
+
+export function deleteNotesFromActiveClip(noteIds: string[]) {
+  const ids = new Set(noteIds);
+  if (ids.size === 0) return;
+  const clip = getActiveClip();
+  if (!clip || !clip.notes) return;
+  mutate(() => {
+    clip.notes = clip.notes!.filter((n) => !ids.has(n.id));
+    setSelectedNotes(doc.selectedNotes.filter((id) => !ids.has(id)));
+  });
+}
+
 export function parseProject(text: string): Project {
   let value: unknown;
   try {
@@ -510,8 +596,11 @@ export function parseProject(text: string): Project {
   }
   if (typeof value !== "object" || value === null) throw new Error("The file does not contain a project");
   const project = value as Partial<Omit<Project, "version">> & { version?: number };
-  if (project.version !== 1 && project.version !== 2) throw new Error(`Unsupported project version: ${String(project.version)}`);
-  if (project.version === 1 && project.sampleRate === undefined) project.sampleRate = 22050;
+  if (project.version !== 1 && project.version !== 2 && project.version !== 3) {
+    throw new Error(`Unsupported project version: ${String(project.version)}`);
+  }
+  const sourceVersion = project.version;
+  if (sourceVersion === 1 && project.sampleRate === undefined) project.sampleRate = 22050;
   if (typeof project.sampleRate !== "number" || !Number.isInteger(project.sampleRate) ||
       project.sampleRate < 8000 || project.sampleRate > 192000) throw new Error("Invalid project sample rate");
   if (typeof project.name !== "string" || !Array.isArray(project.tracks)) {
@@ -519,6 +608,9 @@ export function parseProject(text: string): Project {
   }
   if (typeof project.tempo !== "number" || !Number.isFinite(project.tempo) || project.tempo < 1 || project.tempo > 1000) project.tempo = 120;
   if (!Array.isArray(project.timeSignature) || project.timeSignature.length !== 2) project.timeSignature = [4, 4];
+  project.markers = Array.isArray(project.markers)
+    ? project.markers.filter((m): m is TimelineMarker => !!m && typeof m.id === "string" && typeof m.name === "string" && typeof m.time === "number" && Number.isFinite(m.time) && m.time >= 0)
+    : [];
   if (project.masterEffects !== undefined) project.masterEffects = parseEffects(project.masterEffects);
   if (project.effectPresets !== undefined) project.effectPresets = parseEffectPresets(project.effectPresets);
   for (const [index, track] of project.tracks.entries()) {
@@ -537,6 +629,11 @@ export function parseProject(text: string): Project {
     track.solo = track.solo === true;
     track.height = track.height === "compact" || track.height === "large" ? track.height : "normal";
     if (!isHexColor(track.color)) track.color = TRACK_PALETTE[index % TRACK_PALETTE.length];
+    if (Array.isArray(track.automationPoints)) {
+      track.automationPoints = track.automationPoints.filter(
+        (p) => !!p && typeof p.time === "number" && Number.isFinite(p.time) && p.time >= 0 && typeof p.value === "number" && Number.isFinite(p.value),
+      );
+    }
     for (const clip of track.clips) {
       clip.path = typeof clip.path === "string" ? clip.path : "";
       if (typeof clip.start !== "number" || typeof clip.duration !== "number") {
@@ -545,14 +642,14 @@ export function parseProject(text: string): Project {
       clip.notes = Array.isArray(clip.notes) ? clip.notes : [];
       for (const note of clip.notes) {
         if (!note || typeof note !== "object") throw new Error("Invalid project note");
-        if (project.version === 1 && note.velocity === undefined) note.velocity = 1;
+        if (sourceVersion === 1 && note.velocity === undefined) note.velocity = 1;
         if (!Number.isFinite(note.velocity) || note.velocity < 0 || note.velocity > 1) {
           throw new Error("Note velocity must be between 0 and 1");
         }
       }
     }
   }
-  project.version = 2;
+  project.version = 3;
   return project as Project;
 }
 
@@ -622,6 +719,7 @@ export function deleteNoteFromActiveClip(noteId: string) {
   if (!clip || !clip.notes) return;
   mutate(() => {
     clip.notes = clip.notes!.filter((n) => n.id !== noteId);
+    setSelectedNotes(doc.selectedNotes.filter((id) => id !== noteId));
     if (doc.selectedNote === noteId) doc.selectedNote = null;
   });
 }

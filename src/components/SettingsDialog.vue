@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { reactive, ref } from "vue";
+import { onMounted, reactive, ref } from "vue";
+import { invoke } from "@tauri-apps/api/core";
 import { LOCALES, t, type MessageKey } from "../i18n";
 import {
   COLOR_KEYS,
@@ -11,10 +12,29 @@ import {
   type Preset,
 } from "../settings";
 
+interface AudioDeviceInfo {
+  name: string;
+  isDefault: boolean;
+  sampleRates: number[];
+  channels: number[];
+}
+
 const emit = defineEmits<{ saved: []; close: [] }>();
 
 const draft = reactive(cloneSettings(settings));
 const error = ref("");
+const audioDevices = ref<AudioDeviceInfo[]>([]);
+const UI_SCALES = [0.85, 1, 1.15, 1.25];
+const BUFFER_SIZES = [128, 256, 512, 1024, 2048];
+const SAMPLE_RATES = [44100, 48000, 96000];
+
+onMounted(async () => {
+  try {
+    audioDevices.value = await invoke<AudioDeviceInfo[]>("list_audio_devices");
+  } catch {
+    audioDevices.value = [];
+  }
+});
 
 const PRESET_IDS: Preset[] = ["concept", "light", "ocean", "custom"];
 const PRESET_LABELS: Record<Preset, MessageKey> = {
@@ -49,7 +69,18 @@ async function save() {
   try {
     // Start from the latest settings so workspace and recent projects changed while the dialog was open survive.
     const latest = cloneSettings(settings);
-    await persistSettings({ ...latest, workspace: { ...latest.workspace, pianoRoll: draft.workspace.pianoRoll, terminal: draft.workspace.terminal }, language: draft.language, theme: cloneSettings(draft).theme });
+    await persistSettings({
+      ...latest,
+      workspace: {
+        ...latest.workspace,
+        pianoRoll: draft.workspace.pianoRoll,
+        terminal: draft.workspace.terminal,
+        uiScale: draft.workspace.uiScale,
+      },
+      audio: cloneSettings(draft).audio,
+      language: draft.language,
+      theme: cloneSettings(draft).theme,
+    });
     emit("saved");
   } catch (e) {
     error.value = t("saveFailed", String(e));
@@ -105,6 +136,43 @@ function inputValue(event: Event): string {
             <label><input type="checkbox" v-model="draft.workspace.pianoRoll" /> {{ t("showPianoRoll") }}</label>
             <label><input type="checkbox" v-model="draft.workspace.terminal" /> {{ t("showTerminal") }}</label>
           </div>
+          <div class="row" style="margin-top: 8px;">
+            <span class="label">{{ t("uiScale") }}</span>
+            <button
+              v-for="scale in UI_SCALES"
+              :key="scale"
+              class="btn"
+              :class="{ active: Math.abs((draft.workspace.uiScale ?? 1) - scale) < 0.01 }"
+              @click="draft.workspace.uiScale = scale"
+            >{{ Math.round(scale * 100) }}%</button>
+          </div>
+        </section>
+
+        <section>
+          <h3>{{ t("diagAudio") }}</h3>
+          <div class="audio-grid">
+            <label class="audio-field">
+              <span>{{ t("outputDevice") }}</span>
+              <select v-model="draft.audio.outputDevice" class="select-input">
+                <option :value="null">{{ t("systemDefault") }}</option>
+                <option v-for="dev in audioDevices" :key="dev.name" :value="dev.name">
+                  {{ dev.name }}{{ dev.isDefault ? " ★" : "" }}
+                </option>
+              </select>
+            </label>
+            <label class="audio-field">
+              <span>{{ t("bufferSize") }}</span>
+              <select v-model.number="draft.audio.bufferSize" class="select-input">
+                <option v-for="sz in BUFFER_SIZES" :key="sz" :value="sz">{{ sz }}</option>
+              </select>
+            </label>
+            <label class="audio-field">
+              <span>{{ t("sampleRate") }}</span>
+              <select v-model.number="draft.audio.sampleRate" class="select-input">
+                <option v-for="sr in SAMPLE_RATES" :key="sr" :value="sr">{{ sr }} Hz</option>
+              </select>
+            </label>
+          </div>
         </section>
         <details>
           <summary>{{ t("manualColors") }}</summary>
@@ -156,6 +224,28 @@ function inputValue(event: Event): string {
   border-radius: 10px;
   overflow: hidden;
   box-shadow: 0 16px 44px rgba(0, 0, 0, 0.55);
+}
+
+.audio-grid {
+  display: grid;
+  grid-template-columns: 2fr 1fr 1fr;
+  gap: 10px;
+}
+
+.audio-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+}
+
+.select-input {
+  background: var(--button);
+  color: var(--text);
+  border: 1px solid var(--bar);
+  border-radius: 4px;
+  padding: 5px 8px;
+  font-size: 12px;
 }
 
 .dialog-header {

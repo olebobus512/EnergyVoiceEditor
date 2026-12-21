@@ -2,7 +2,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::Path;
 
-pub const LANGUAGES: [&str; 4] = ["en", "ru", "ja", "zh"];
+pub const LANGUAGES: [&str; 6] = ["en", "ru", "ja", "zh", "es", "he"];
 pub const PROJECT_EXTENSION: &str = ".eveproj";
 pub const PRESETS: [&str; 4] = ["concept", "light", "ocean", "custom"];
 pub const COLOR_KEYS: [&str; 8] = [
@@ -33,6 +33,7 @@ pub struct Workspace {
     pub track_panel_width: f64,
     pub bottom_height: f64,
     pub terminal_width: f64,
+    pub ui_scale: f64,
 }
 
 impl Default for Workspace {
@@ -45,6 +46,25 @@ impl Default for Workspace {
             track_panel_width: 300.0,
             bottom_height: 420.0,
             terminal_width: 511.0,
+            ui_scale: 1.0,
+        }
+    }
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct AudioSettings {
+    pub output_device: Option<String>,
+    pub buffer_size: u32,
+    pub sample_rate: u32,
+}
+
+impl Default for AudioSettings {
+    fn default() -> Self {
+        Self {
+            output_device: None,
+            buffer_size: 512,
+            sample_rate: 48000,
         }
     }
 }
@@ -57,6 +77,7 @@ pub struct Settings {
     pub language: String,
     pub theme: Theme,
     pub workspace: Workspace,
+    pub audio: AudioSettings,
     pub recent_projects: Vec<String>,
 }
 
@@ -75,6 +96,7 @@ impl Default for Settings {
             language: "en".into(),
             theme: Theme::default(),
             workspace: Workspace::default(),
+            audio: AudioSettings::default(),
             recent_projects: Vec::new(),
         }
     }
@@ -136,6 +158,15 @@ impl Settings {
         {
             return Err("Panel sizes are outside the allowed range".into());
         }
+        if !(0.85..=1.5).contains(&self.workspace.ui_scale) {
+            return Err("UI scale must be between 0.85 and 1.5".into());
+        }
+        if ![128, 256, 512, 1024, 2048].contains(&self.audio.buffer_size) {
+            return Err("Audio buffer size must be 128, 256, 512, 1024 or 2048".into());
+        }
+        if !(8000..=192000).contains(&self.audio.sample_rate) {
+            return Err("Audio sample rate must be between 8000 and 192000 Hz".into());
+        }
         let mut recent_projects: Vec<String> = Vec::new();
         for path in self.recent_projects {
             if path.ends_with(PROJECT_EXTENSION) && !recent_projects.contains(&path) {
@@ -150,6 +181,7 @@ impl Settings {
                 colors,
             },
             workspace: self.workspace,
+            audio: self.audio,
             recent_projects,
         })
     }

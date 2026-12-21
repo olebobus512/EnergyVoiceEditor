@@ -56,6 +56,12 @@ fn ready(root: &Path) -> bool {
     python(root).is_file() && serde_json::from_str::<std::collections::BTreeMap<String, String>>(MODEL_ASSETS)
         .is_ok_and(|assets| !assets.is_empty() && assets.keys().all(|file| root.join(file).is_file()))
 }
+pub fn singing_status_inner(app: &AppHandle) -> Option<bool> {
+    let root = root(app).ok()?;
+    let script_ok = script(app).map(|p| p.is_file()).unwrap_or(false);
+    Some(ready(&root) && script_ok)
+}
+
 #[tauri::command]
 pub fn singing_status(app: AppHandle) -> Result<SingingStatus, String> {
     let root = root(&app)?;

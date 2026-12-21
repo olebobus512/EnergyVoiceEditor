@@ -1,16 +1,24 @@
 mod voice_catalog;
 mod extensions;
+mod plugins;
 mod pty;
 mod audio;
+mod audio_device;
 mod note_stream;
 mod wav_output;
 mod note_voice;
 mod effects;
 mod commands;
+mod credentials;
+mod diagnostics;
+mod elevenlabs;
 mod evbank;
+mod export;
+mod midi;
 mod project_io;
 mod settings;
 mod shell;
+mod voice_provider;
 mod voicebank_commands;
 mod worker;
 mod vocal;
@@ -27,6 +35,8 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .manage(WorkerState::default())
         .manage(singing::SingingState::default())
+        .manage(elevenlabs::ElevenLabsState::default())
+        .manage(export::ExportState::default())
         .manage(ShellState::default())
         .manage(pty::PtyState::default())
         .manage(voice_catalog::DownloadState::default())
@@ -59,8 +69,37 @@ pub fn run() {
             commands::render_mix,
             commands::fx_eq_response,
             commands::get_app_info,
+            audio_device::list_audio_devices,
+            midi::import_midi_file,
+            midi::export_midi_file,
+            voice_provider::list_voice_providers,
+            credentials::elevenlabs_set_api_key,
+            credentials::elevenlabs_has_api_key,
+            credentials::elevenlabs_delete_api_key,
+            elevenlabs::elevenlabs_test_connection,
+            elevenlabs::elevenlabs_list_voices,
+            elevenlabs::elevenlabs_list_models,
+            elevenlabs::elevenlabs_synthesize,
+            elevenlabs::elevenlabs_cancel,
+            elevenlabs::elevenlabs_preview_voice,
+            export::cancel_export,
+            export::check_ffmpeg_available,
+            export::export_mix_advanced,
+            export::export_stems,
+            plugins::plugin_list,
+            plugins::plugin_install,
+            plugins::plugin_uninstall,
+            plugins::plugin_set_enabled,
+            plugins::plugin_check_dependencies,
+            plugins::plugin_run,
+            diagnostics::get_diagnostics,
             project_io::save_project_file,
             project_io::open_project_file,
+            project_io::save_autosave,
+            project_io::load_autosave,
+            project_io::clear_autosave,
+            project_io::export_portable_project,
+            project_io::import_portable_project,
             voice_catalog::voice_catalog,
             voice_catalog::download_voice,
             voice_catalog::cancel_voice_download,

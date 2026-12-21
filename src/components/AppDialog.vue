@@ -12,7 +12,8 @@ export type DialogRequest =
   | { kind: "track"; name: string; volume: number; pan: number }
   | { kind: "export"; sampleRate: number; channels: number; bitDepth: number; defaultName: string }
   | { kind: "about"; version: string; engineRunning: boolean }
-  | { kind: "shortcuts"; rows: { label: string; keys: string }[] };
+  | { kind: "shortcuts"; rows: { label: string; keys: string }[] }
+  | { kind: "prompt"; title: string; label: string; initial?: string };
 </script>
 
 <script setup lang="ts">
@@ -23,7 +24,15 @@ import { t } from "../i18n";
 const props = defineProps<{ request: DialogRequest }>();
 const emit = defineEmits<{ done: [value: unknown] }>();
 
-const name = ref(props.request.kind === "newProject" ? t("newProject") : props.request.kind === "track" ? props.request.name : "");
+const name = ref(
+  props.request.kind === "newProject"
+    ? t("newProject")
+    : props.request.kind === "track"
+      ? props.request.name
+      : props.request.kind === "prompt"
+        ? (props.request.initial ?? "")
+        : "",
+);
 const folder = ref(props.request.kind === "newProject" ? props.request.defaultFolder : "");
 const volume = ref(props.request.kind === "track" ? props.request.volume : 1);
 const pan = ref(props.request.kind === "track" ? props.request.pan : 0);
@@ -65,6 +74,10 @@ function submit() {
       bitDepth: bitDepth.value,
       output: output.value,
     });
+  } else if (request.kind === "prompt") {
+    const trimmed = name.value.trim();
+    if (!trimmed) return;
+    emit("done", trimmed);
   }
 }
 
@@ -83,13 +96,21 @@ function pick(id: string) {
           <template v-else-if="request.kind === 'track'">{{ t("dlgTrackTitle") }}</template>
           <template v-else-if="request.kind === 'export'">{{ t("dlgExportTitle") }}</template>
           <template v-else-if="request.kind === 'about'">{{ t("aboutTitle") }}</template>
+          <template v-else-if="request.kind === 'prompt'">{{ request.title }}</template>
           <template v-else>{{ t("shortcutsTitle") }}</template>
         </span>
         <button class="close" :title="t('close')" @click="cancel">×</button>
       </header>
 
       <div class="body">
-        <template v-if="request.kind === 'message'">
+        <template v-if="request.kind === 'prompt'">
+          <label class="field">
+            <span>{{ request.label }}</span>
+            <input v-model="name" type="text" @keydown.enter.prevent="submit" />
+          </label>
+        </template>
+
+        <template v-else-if="request.kind === 'message'">
           <p>{{ request.message }}</p>
         </template>
 

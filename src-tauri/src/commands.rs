@@ -20,7 +20,7 @@ pub type CmdResult<T> = Result<T, String>;
 
 /// Shared handle to the single Python worker. `None` until the first synthesis-related call.
 #[derive(Default)]
-pub struct WorkerState(Arc<Mutex<Option<PythonWorker>>>);
+pub struct WorkerState(pub Arc<Mutex<Option<PythonWorker>>>);
 
 #[derive(Serialize, Deserialize, Clone)]
 #[serde(rename_all = "camelCase")]
@@ -283,11 +283,19 @@ pub async fn import_audio(path: String) -> CmdResult<AudioInfo> {
     .map_err(|e| e.to_string())?
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, Clone)]
 #[serde(rename_all = "camelCase")]
 pub struct Waveform {
     duration_sec: f64,
     peaks: Vec<[f32; 2]>,
+}
+
+type WaveformCacheKey = (PathBuf, u64, u128);
+
+fn waveform_cache() -> &'static Mutex<std::collections::HashMap<WaveformCacheKey, Waveform>> {
+    static CACHE: std::sync::OnceLock<Mutex<std::collections::HashMap<WaveformCacheKey, Waveform>>> =
+        std::sync::OnceLock::new();
+    CACHE.get_or_init(|| Mutex::new(std::collections::HashMap::new()))
 }
 
 #[tauri::command]
@@ -296,7 +304,25 @@ pub async fn audio_waveform(path: String) -> CmdResult<Waveform> {
         return Err("Only WAV files are supported".into());
     }
     tauri::async_runtime::spawn_blocking(move || {
-        let audio = audio::read_wav(Path::new(&path))?;
+        let p = Path::new(&path);
+        let canon = p.canonicalize().unwrap_or_else(|_| p.to_path_buf());
+        let cache_key = std::fs::metadata(&canon).ok().map(|m| {
+            let modified = m
+                .modified()
+                .ok()
+                .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+                .map(|d| d.as_millis())
+                .unwrap_or(0);
+            (canon.clone(), m.len(), modified)
+        });
+        if let Some(key) = &cache_key {
+            if let Ok(cache) = waveform_cache().lock() {
+                if let Some(hit) = cache.get(key) {
+                    return Ok(hit.clone());
+                }
+            }
+        }
+        let audio = audio::read_wav(&canon)?;
         let channels = usize::from(audio.channels.max(1));
         let frames = audio.samples.len() / channels;
         let bins = frames.min(2048);
@@ -314,7 +340,16 @@ pub async fn audio_waveform(path: String) -> CmdResult<Waveform> {
             }
             peaks.push([low.clamp(-1.0, 1.0), high.clamp(-1.0, 1.0)]);
         }
-        Ok(Waveform { duration_sec: audio.duration_sec(), peaks })
+        let waveform = Waveform { duration_sec: audio.duration_sec(), peaks };
+        if let Some(key) = cache_key {
+            if let Ok(mut cache) = waveform_cache().lock() {
+                if cache.len() > 256 {
+                    cache.clear();
+                }
+                cache.insert(key, waveform.clone());
+            }
+        }
+        Ok(waveform)
     }).await.map_err(|e| e.to_string())?
 }
 
@@ -397,8 +432,8 @@ fn validate_render(request: &RenderRequest) -> CmdResult<()> {
     if request.channels != 1 && request.channels != 2 {
         return Err("Channels must be 1 (mono) or 2 (stereo)".into());
     }
-    if request.bit_depth != 16 && request.bit_depth != 24 {
-        return Err("Bit depth must be 16 or 24".into());
+    if request.bit_depth != 16 && request.bit_depth != 24 && request.bit_depth != 32 {
+        return Err("Bit depth must be 16, 24 or 32".into());
     }
     if !request.from_sec.is_finite() || request.from_sec < 0.0 {
         return Err("Render start must be a non-negative time".into());

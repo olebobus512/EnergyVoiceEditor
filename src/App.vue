@@ -11,9 +11,13 @@ import AppDialog, { type DialogRequest } from "./components/AppDialog.vue";
 import ContextMenu from "./components/ContextMenu.vue";
 import MenuBar, { type MenuDef, type MenuItem } from "./components/MenuBar.vue";
 import PianoRoll from "./components/PianoRoll.vue";
+import MixerPanel from "./components/MixerPanel.vue";
 import TrackEffects from "./components/TrackEffects.vue";
 import SpeechStudio from "./components/SpeechStudio.vue";
 import SingingStudio from "./components/SingingStudio.vue";
+import ElevenLabsStudio from "./components/ElevenLabsStudio.vue";
+import ExportDialog from "./components/ExportDialog.vue";
+import DiagnosticsDialog from "./components/DiagnosticsDialog.vue";
 import VoiceCatalog from "./components/VoiceCatalog.vue";
 import ExtensionsDialog from "./components/ExtensionsDialog.vue";
 import { refreshInstruments } from "./extensions";
@@ -31,6 +35,7 @@ import {
 import {
   acceptsClips,
   addClip,
+  addMarker,
   addTrack,
   allClips,
   canRedo,
@@ -47,6 +52,7 @@ import {
   emptyProject,
   mutate,
   moveTrack,
+  newId,
   parseProject,
   pasteClips,
   redo,
@@ -62,6 +68,7 @@ import {
   toggleTrackFlag,
   undo,
   markSaved,
+  type Note,
   type Track,
   type TrackHeight,
   type TrackType,
@@ -124,6 +131,10 @@ const showExtensions = ref(false);
 const showVoiceCatalog = ref(false);
 const showSpeech = ref(false);
 const showSinging = ref(false);
+const showElevenLabs = ref(false);
+const showExportDialog = ref(false);
+const showDiagnostics = ref(false);
+const showMixer = ref(false);
 const showVoicebanks = ref(false);
 const playing = ref(false);
 const renderingPreview = ref(false);
@@ -138,6 +149,7 @@ let playStart = 0;
 let frame = 0;
 let exiting = false;
 let persistTimer = 0;
+let autosaveTimer = 0;
 let resumeAfterSeek = false;
 
 const previewSignature = computed(() => JSON.stringify({
@@ -167,11 +179,19 @@ function monitorTarget(): MixMonitor | undefined {
   return { trackId: currentFxTrack.value?.id ?? null, effectId: fxEffectId.value };
 }
 
-const TRACK_TYPES: TrackType[] = ["voice", "instrument", "audio", "midi"];
+const TRACK_TYPES: TrackType[] = ["voice", "instrument", "audio", "midi", "automation"];
 
 function trackTypeLabel(type: TrackType): string {
   return t(
-    type === "voice" ? "trackVoice" : type === "audio" ? "trackAudio" : type === "midi" ? "trackMidi" : "trackInstrument",
+    type === "voice"
+      ? "trackVoice"
+      : type === "audio"
+        ? "trackAudio"
+        : type === "midi"
+          ? "trackMidi"
+          : type === "automation"
+            ? "trackAutomation"
+            : "trackInstrument",
   );
 }
 
@@ -208,6 +228,9 @@ function closeTransient() {
   showVoiceCatalog.value = false;
   showSpeech.value = false;
   showSinging.value = false;
+  showElevenLabs.value = false;
+  showExportDialog.value = false;
+  showDiagnostics.value = false;
   showVoicebanks.value = false;
 }
 
@@ -232,11 +255,145 @@ async function writeProject(path: string): Promise<boolean> {
     await invoke("save_project_file", { path, content: serializeProject() });
     markSaved(path);
     addRecent(path);
+    void invoke("clear_autosave").catch(() => {});
     logInfo(t("msgProjectSaved", baseName(path)));
     return true;
   } catch (error) {
     logError(t("saveFailed", errorText(error)));
     return false;
+  }
+}
+
+async function exportPortableBundle() {
+  const picked = await saveDialog({
+    defaultPath: `${doc.project.name || "project"}-bundle.zip`,
+    filters: [{ name: "EVE Portable Bundle", extensions: ["zip"] }],
+  });
+  if (typeof picked !== "string") return;
+  try {
+    const count = await invoke<number>("export_portable_project", {
+      path: picked,
+      content: serializeProject(),
+    });
+    logInfo(t("bundleExported", count));
+  } catch (error) {
+    logError(t("logError", errorText(error)));
+  }
+}
+
+async function importPortableBundle() {
+  if ((await confirmDiscard()) === "cancel") return;
+  const archive = await openDialog({
+    multiple: false,
+    filters: [{ name: "EVE Portable Bundle", extensions: ["zip"] }],
+  });
+  if (typeof archive !== "string") return;
+  const targetDir = await openDialog({ directory: true, multiple: false });
+  if (typeof targetDir !== "string") return;
+  try {
+    const res = await invoke<{ projectPath: string; content: string; mediaCount: number }>(
+      "import_portable_project",
+      { archivePath: archive, targetDir },
+    );
+    const project = parseProject(res.content);
+    stopPlayback();
+    fxTarget.value = null;
+    resetProject(project, res.projectPath);
+    addRecent(res.projectPath);
+    logInfo(t("bundleImported", res.mediaCount));
+  } catch (error) {
+    logError(t("logError", errorText(error)));
+  }
+}
+
+async function importMidiGlobal() {
+  const picked = await openDialog({
+    multiple: false,
+    filters: [{ name: "MIDI", extensions: ["mid", "midi"] }],
+  });
+  if (typeof picked !== "string") return;
+  try {
+    const midi = await invoke<{
+      tempo: number;
+      timeSignature: [number, number];
+      tracks: { name: string; notes: { midi: number; start: number; duration: number; velocity: number; lyric: string }[] }[];
+    }>("import_midi_file", { path: picked });
+    if (!midi.tracks.length) return logWarning(t("midiNoNotes"));
+    mutate(() => {
+      doc.project.tempo = Math.round(midi.tempo);
+      doc.project.timeSignature = [midi.timeSignature[0], midi.timeSignature[1]];
+      for (const mt of midi.tracks) {
+        const trackId = newId();
+        const clipId = newId();
+        const importedNotes: Note[] = mt.notes.map((n) => ({
+          id: newId(),
+          midi: n.midi,
+          start: n.start,
+          duration: n.duration,
+          velocity: n.velocity,
+          lyric: n.lyric || "la",
+        }));
+        const endBeat = importedNotes.reduce((m, n) => Math.max(m, n.start + n.duration), 4);
+        doc.project.tracks.push({
+          id: trackId,
+          type: "instrument",
+          instrument: "piano",
+          name: mt.name || "MIDI",
+          color: "#5BC0EB",
+          height: "normal",
+          volume: 0.85,
+          pan: 0,
+          muted: false,
+          solo: false,
+          clips: [{
+            id: clipId,
+            name: mt.name || "MIDI",
+            path: "",
+            start: 0,
+            duration: (endBeat * 60) / (doc.project.tempo || 120),
+            notes: importedNotes,
+          }],
+        });
+      }
+    });
+    logInfo(t("midiImported", midi.tracks.length));
+  } catch (error) {
+    logError(t("logError", errorText(error)));
+  }
+}
+
+async function promptAddMarker() {
+  const name = await ask<string>({
+    kind: "prompt",
+    title: t("addMarker"),
+    label: t("markerPrompt"),
+    initial: `Marker ${(doc.project.markers?.length ?? 0) + 1}`,
+  });
+  if (name) {
+    addMarker(doc.playhead, name);
+  }
+}
+
+const TIME_SIG_OPTIONS: [number, number][] = [
+  [4, 4],
+  [3, 4],
+  [6, 8],
+  [5, 4],
+  [2, 4],
+];
+
+const timeSigValue = computed(() => {
+  const sig = doc.project.timeSignature ?? [4, 4];
+  return `${sig[0]}/${sig[1]}`;
+});
+
+function changeTimeSignature(event: Event) {
+  const raw = (event.target as HTMLSelectElement).value;
+  const [n, d] = raw.split("/").map(Number);
+  if (n && d) {
+    mutate(() => {
+      doc.project.timeSignature = [n, d];
+    });
   }
 }
 
@@ -471,6 +628,21 @@ function playbackLoop(timestamp: number) {
       meter.value = reading && previewMonitor?.effectId !== target?.effectId
         ? { ...reading, effect: { reductionDb: 0, gateOpen: null } }
         : reading;
+    }
+  }
+
+  // Enforce Loop Playback when enabled
+  if (doc.loop && doc.loopEnd > doc.loopStart && doc.playhead >= doc.loopEnd) {
+    doc.playhead = doc.loopStart;
+    lastBeat = -1;
+    if (audio) {
+      const targetTime = Math.max(0, doc.loopStart - playStart);
+      if (targetTime < (audio.duration || 0)) {
+        audio.currentTime = targetTime;
+      } else {
+        void renderPreview(false, false);
+        return;
+      }
     }
   }
 
@@ -819,7 +991,7 @@ function shortcutLabel(id: ActionId): string {
 }
 
 function runAction(id: ActionId) {
-  if (dialog.value || showSettings.value || showVoicebanks.value || showExtensions.value || showVoiceCatalog.value || showSpeech.value || showSinging.value) {
+  if (dialog.value || showSettings.value || showVoicebanks.value || showExtensions.value || showVoiceCatalog.value || showSpeech.value || showSinging.value || showElevenLabs.value || showExportDialog.value || showDiagnostics.value) {
     if (id === "escape") closeTransient();
     return;
   }
@@ -1109,7 +1281,11 @@ const menus = computed<MenuDef[]>(() => [
       { label: t("saveAs"), shortcut: SHORTCUTS.saveAs, action: saveAsProject },
       { separator: true },
       { label: t("importAudio"), action: importAudio },
-      { label: t("exportAudio"), action: openExport },
+      { label: t("midiImport"), action: importMidiGlobal },
+      { label: t("exportAudio"), action: () => (showExportDialog.value = true) },
+      { separator: true },
+      { label: t("exportBundle"), action: exportPortableBundle },
+      { label: t("importBundle"), action: importPortableBundle },
       { separator: true },
       { label: t("closeProject"), action: closeProject },
       { label: t("exit"), action: requestClose },
@@ -1156,6 +1332,7 @@ const menus = computed<MenuDef[]>(() => [
     items: [
       { label: t("showTrackPanel"), checked: ws.trackPanel, action: () => setWorkspace("trackPanel") },
       { label: t("showPianoRoll"), checked: ws.pianoRoll, action: () => setWorkspace("pianoRoll") },
+      { label: t("mixerTitle"), checked: showMixer.value, action: () => (showMixer.value = !showMixer.value) },
       { label: t("showTerminal"), checked: ws.terminal, action: () => setWorkspace("terminal") },
       { label: t("snap"), checked: snap.value, action: () => { snap.value = !snap.value; } },
       { separator: true },
@@ -1173,6 +1350,7 @@ const menus = computed<MenuDef[]>(() => [
       { label: t("preferences"), action: () => (showSettings.value = true) },
       { separator: true },
       { label: t("vcTitle"), action: () => (showVoiceCatalog.value = true) },
+      { label: t("elTitle"), action: () => (showElevenLabs.value = true) },
       { label: t("extensions"), action: () => (showExtensions.value = true) },
       { label: t("voicebankManager") + "...", action: () => (showVoicebanks.value = true) },
     ],
@@ -1184,7 +1362,7 @@ const menus = computed<MenuDef[]>(() => [
       { label: t("openVoicesFolder"), action: openVoicesFolder },
       { separator: true },
       { label: t("keyboardShortcuts"), action: showShortcuts },
-      { label: t("diagnostics"), action: showAbout },
+      { label: t("diagnostics"), action: () => (showDiagnostics.value = true) },
       { separator: true },
       { label: t("about"), action: showAbout },
     ],
@@ -1218,12 +1396,45 @@ onMounted(async () => {
   } catch (error) {
     logError(t("logError", errorText(error)));
   }
+
+  // Check for autosave crash recovery snapshot
+  try {
+    const recovery = await invoke<{ content: string; originalPath: string | null; savedAt: number } | null>("load_autosave");
+    if (recovery?.content) {
+      const choice = await ask<string>({
+        kind: "message",
+        title: t("recoveryTitle"),
+        message: t("recoveryMessage"),
+        buttons: [
+          { id: "restore", label: t("recoveryRestore"), primary: true },
+          { id: "discard", label: t("recoveryDiscard"), danger: true },
+        ],
+      });
+      if (choice === "restore") {
+        resetProject(parseProject(recovery.content), recovery.originalPath);
+      } else {
+        await invoke("clear_autosave");
+      }
+    }
+  } catch {
+    // ignore autosave errors on startup
+  }
+
+  autosaveTimer = window.setInterval(() => {
+    if (doc.dirty) {
+      void invoke("save_autosave", {
+        content: serializeProject(),
+        originalPath: doc.path,
+      }).catch(() => {});
+    }
+  }, 60_000);
 });
 
 onUnmounted(() => {
   window.removeEventListener("keydown", onKeydown);
   window.removeEventListener("contextmenu", onNativeContextMenu, true);
   window.clearTimeout(persistTimer);
+  window.clearInterval(autosaveTimer);
   unlisteners.forEach((unlisten) => unlisten());
   stopPlayback();
 });
@@ -1278,8 +1489,13 @@ onUnmounted(() => {
         </div>
         <div class="param-item">
           <span class="param-label">SIG</span>
-          <span class="param-val">4/4</span>
+          <select class="param-input" :aria-label="t('timeSignature')" :value="timeSigValue" @change="changeTimeSignature">
+            <option v-for="sig in TIME_SIG_OPTIONS" :key="`${sig[0]}/${sig[1]}`" :value="`${sig[0]}/${sig[1]}`">
+              {{ sig[0] }}/{{ sig[1] }}
+            </option>
+          </select>
         </div>
+        <button class="transport-btn icon" :title="t('addMarker')" :aria-label="t('addMarker')" @click="promptAddMarker">⚑</button>
         <div class="param-item">
           <span class="param-label">{{ t('speed') }}</span>
           <span
@@ -1377,13 +1593,21 @@ onUnmounted(() => {
         <Splitter direction="y" @move="onBottomResize" @end="persistWorkspace" />
 
         <section class="bottom">
+          <MixerPanel
+            v-if="showMixer"
+            class="piano-pane"
+            :active-meter="meter"
+            @open-track-fx="openTrackEffects"
+            @open-master-fx="openMasterEffects"
+            @close="showMixer = false"
+          />
           <PianoRoll
-            v-if="ws.pianoRoll"
+            v-else-if="ws.pianoRoll"
             class="piano-pane"
             @sing="id => { doc.selectedClips = [id]; showSinging = true; }"
             :tempo="doc.project.tempo || 120"
           />
-          <Splitter v-if="ws.pianoRoll && ws.terminal" direction="x" @move="onTermResize" @end="persistWorkspace" />
+          <Splitter v-if="(showMixer || ws.pianoRoll) && ws.terminal" direction="x" @move="onTermResize" @end="persistWorkspace" />
           <Terminal
             v-show="ws.terminal"
             class="term-pane"
@@ -1398,6 +1622,9 @@ onUnmounted(() => {
     <VoicebankManager v-if="showVoicebanks" @close="showVoicebanks = false" />
     <SpeechStudio v-if="showSpeech" @close="showSpeech = false" />
     <SingingStudio v-if="showSinging" @close="showSinging = false" />
+    <ElevenLabsStudio v-if="showElevenLabs" @close="showElevenLabs = false" />
+    <ExportDialog v-if="showExportDialog" @close="showExportDialog = false" />
+    <DiagnosticsDialog v-if="showDiagnostics" @close="showDiagnostics = false" />
     <VoiceCatalog v-if="showVoiceCatalog" @close="showVoiceCatalog = false" @installed="refreshVoices" @singing="showVoiceCatalog = false; showSinging = true" />
     <ExtensionsDialog v-if="showExtensions" @close="showExtensions = false" />
     <SettingsDialog v-if="showSettings" @close="showSettings = false" @saved="showSettings = false" />
@@ -1471,10 +1698,10 @@ body {
   background: var(--panel);
   border: 1px solid rgba(255, 255, 255, 0.08);
   border-radius: 12px;
-  padding: 0 16px;
+  padding: 0 12px;
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 8px;
   box-sizing: border-box;
   user-select: none;
 }

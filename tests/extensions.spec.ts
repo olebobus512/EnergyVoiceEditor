@@ -15,6 +15,9 @@ test.beforeEach(async ({ page }) => {
         if (command === "save_project_file") { (window as any).__savedProject = (args as any).content; return; }
         if (command === "open_project_file") return (window as any).__savedProject;
         if (command === "get_app_info") return { version:"test", engineRunning:false };
+        if (command === "load_autosave" || command === "clear_autosave") return null;
+        if (command === "list_audio_devices" || command === "plugin_list") return [];
+        if (command === "check_ffmpeg_available") return false;
         if (command === "list_voices") return [{id:"sapi:test",name:"Test speech voice",engine:"sapi",languages:["en-US"],supportsPitch:true}];
         if (command === "synthesize") return {path:"C:/generated/test.wav",durationSec:1.5,sampleRate:22050};
         if (command === "fx_eq_response") return Array.from({ length: 161 }, () => 0);
@@ -92,7 +95,7 @@ test("legacy note velocity survives edit, undo, export and reopening", async ({ 
   await expect.poll(() => page.evaluate(() => (window as any).__renders?.at(-1)?.tracks[0].notes[0].velocity)).toBe(48 / 127);
   await page.keyboard.press("Control+s");
   const saved = await page.evaluate(() => JSON.parse((window as any).__savedProject));
-  expect(saved).toMatchObject({ version: 2, sampleRate: 44100 });
+  expect(saved).toMatchObject({ version: 3, sampleRate: 44100 });
   expect(saved.tracks[0].clips[0].notes[0]).toMatchObject({ id: "a4", lyric: "la", velocity: 48 / 127 });
   await page.keyboard.press("Control+o");
   await note.click();

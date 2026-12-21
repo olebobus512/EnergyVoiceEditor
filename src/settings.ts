@@ -29,12 +29,20 @@ export interface Workspace {
   trackPanelWidth: number;
   bottomHeight: number;
   terminalWidth: number;
+  uiScale: number;
+}
+
+export interface AudioSettings {
+  outputDevice: string | null;
+  bufferSize: number;
+  sampleRate: number;
 }
 
 export interface Settings {
   language: Locale;
   theme: Theme;
   workspace: Workspace;
+  audio: AudioSettings;
   recentProjects: string[];
 }
 
@@ -46,6 +54,13 @@ export const DEFAULT_WORKSPACE: Workspace = {
   trackPanelWidth: 300,
   bottomHeight: 420,
   terminalWidth: 511,
+  uiScale: 1,
+};
+
+export const DEFAULT_AUDIO: AudioSettings = {
+  outputDevice: null,
+  bufferSize: 512,
+  sampleRate: 48000,
 };
 
 type PresetDefinition = { colors: Record<ColorKey, string> };
@@ -88,6 +103,7 @@ export const settings = reactive<Settings>({
   language: "en",
   theme: { preset: "concept", ...structuredClone(PRESETS.concept) },
   workspace: { ...DEFAULT_WORKSPACE },
+  audio: { ...DEFAULT_AUDIO },
   recentProjects: [],
 });
 
@@ -100,11 +116,12 @@ export function cloneSettings(source: Settings): Settings {
 function replaceSettings(next: Settings) {
   settings.language = next.language;
   settings.theme = next.theme;
-  Object.assign(settings.workspace, next.workspace);
+  Object.assign(settings.workspace, DEFAULT_WORKSPACE, next.workspace);
+  Object.assign(settings.audio, DEFAULT_AUDIO, next.audio ?? {});
   settings.recentProjects = next.recentProjects;
 }
 
-/** Writes the theme into CSS variables (--background, --bar-text, ...) and the document language. Track colours are per track, not part of the theme. */
+/** Writes the theme into CSS variables (--background, --bar-text, ...), UI scale, and document language/dir. */
 export function applySettings(source: Settings) {
   const root = document.documentElement;
   for (const key of COLOR_KEYS) {
@@ -112,6 +129,12 @@ export function applySettings(source: Settings) {
     root.style.setProperty(`--${name}`, source.theme.colors[key]);
   }
   root.lang = source.language;
+  root.dir = source.language === "he" ? "rtl" : "ltr";
+  const scale = Number.isFinite(source.workspace.uiScale)
+    ? Math.max(0.85, Math.min(1.5, source.workspace.uiScale))
+    : 1;
+  root.style.setProperty("--ui-scale", String(scale));
+  (root.style as unknown as { zoom?: string }).zoom = scale === 1 ? "" : String(scale);
 }
 
 /** Loads settings from the Rust core. Returns an error message on failure; defaults stay in place. */

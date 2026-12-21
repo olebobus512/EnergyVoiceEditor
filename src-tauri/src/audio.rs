@@ -86,7 +86,14 @@ pub fn instrument_note(kind: &str, midi: u8, lyric: &str, duration: f64, rate: u
 
 pub fn fill_instrument(kind: &str, midi: u8, lyric: &str, duration: f64, rate: u32, first: usize, output: &mut [f32]) {
     if kind == "vocal" || kind.is_empty() { return fill_vowel(midi, lyric, duration, rate, first, output); }
+    if kind == "drums" { return fill_drum(midi, duration, rate, first, output); }
     let frequency = 440.0 * 2.0_f64.powf((midi as f64 - 69.0) / 12.0);
+    if kind == "guitar" {
+        return fill_guitar(frequency, duration, rate, first, output);
+    }
+    if kind == "strings" {
+        return fill_strings(frequency, duration, rate, first, output);
+    }
     for (index, sample) in output.iter_mut().enumerate() {
         let t = (first + index) as f64 / rate as f64;
         let phase = std::f64::consts::TAU * frequency * t;
@@ -105,6 +112,105 @@ pub fn fill_instrument(kind: &str, midi: u8, lyric: &str, duration: f64, rate: u
             signal += (phase * h as f64).sin() * weight * (-t * decay).exp();
         }
         *sample = (signal * envelope * 0.25) as f32;
+    }
+}
+
+/// Acoustic plucked guitar voice using deterministic damped harmonics + pick transient.
+fn fill_guitar(freq: f64, duration: f64, rate: u32, first: usize, output: &mut [f32]) {
+    for (index, sample) in output.iter_mut().enumerate() {
+        let t = (first + index) as f64 / rate as f64;
+        let env = (t / 0.004).min(1.0) * ((duration - t) / 0.04).clamp(0.0, 1.0);
+        let mut sig = 0.0;
+        let max_h = 18;
+        for h in 1..=max_h {
+            let hz = freq * h as f64;
+            if hz >= rate as f64 * 0.45 { break; }
+            // Plucked string spectrum weighted near the bridge, high harmonics decay faster.
+            let weight = (1.0 / (h as f64).powf(1.15)) * (std::f64::consts::PI * h as f64 * 0.19).sin().abs().max(0.15);
+            let decay = 1.6 + h as f64 * 0.85;
+            sig += (std::f64::consts::TAU * hz * t).sin() * weight * (-t * decay).exp();
+        }
+        // Subtle deterministic pick transient in the first 12 ms.
+        let transient = if t < 0.012 {
+            let n = ((first + index) as u32).wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            let noise = (n as f64 / u32::MAX as f64) * 2.0 - 1.0;
+            noise * (-t * 220.0).exp() * 0.18
+        } else {
+            0.0
+        };
+        *sample = ((sig * 0.26 + transient) * env) as f32;
+    }
+}
+
+/// Ensemble string pad with gentle bow attack and subtle detuned chorus harmonics.
+fn fill_strings(freq: f64, duration: f64, rate: u32, first: usize, output: &mut [f32]) {
+    let attack = (duration * 0.28).clamp(0.06, 0.22);
+    let release = (duration * 0.22).clamp(0.06, 0.20);
+    for (index, sample) in output.iter_mut().enumerate() {
+        let t = (first + index) as f64 / rate as f64;
+        let env = (t / attack).min(1.0) * ((duration - t) / release).clamp(0.0, 1.0);
+        let vib = 1.0 + 0.0025 * (std::f64::consts::TAU * 5.2 * t).sin() * (t / 0.25).min(1.0);
+        let mut sig = 0.0;
+        for detune in [0.9965, 1.0, 1.0035] {
+            let base = freq * detune * vib;
+            for h in 1..=10 {
+                let hz = base * h as f64;
+                if hz >= rate as f64 * 0.45 { break; }
+                let weight = 1.0 / (h as f64).powf(1.35);
+                sig += (std::f64::consts::TAU * hz * t).sin() * weight;
+            }
+        }
+        *sample = (sig * env * 0.085) as f32;
+    }
+}
+
+fn pseudo_noise(idx: usize) -> f64 {
+    let n = (idx as u32).wrapping_mul(1_103_515_245).wrapping_add(12_345);
+    (n as f64 / u32::MAX as f64) * 2.0 - 1.0
+}
+
+/// GM-mapped synthesized drum kit (block-invariant, deterministic).
+fn fill_drum(midi: u8, duration: f64, rate: u32, first: usize, output: &mut [f32]) {
+    for (index, sample) in output.iter_mut().enumerate() {
+        let i = first + index;
+        let t = i as f64 / rate as f64;
+        let tail_env = ((duration - t) / 0.01).clamp(0.0, 1.0);
+        let sig = match midi {
+            // Kick drum (35, 36)
+            35 | 36 => {
+                let phase = std::f64::consts::TAU * (48.0 * t + (110.0 / 28.0) * (1.0 - (-t * 28.0).exp()));
+                let env = (-t * 9.0).exp() * (t / 0.002).min(1.0);
+                (phase.sin() * 0.85 + pseudo_noise(i) * (-t * 140.0).exp() * 0.15) * env
+            }
+            // Snare drum (38, 40)
+            38 | 40 => {
+                let body = (std::f64::consts::TAU * 185.0 * t).sin() * (-t * 22.0).exp() * 0.45;
+                let wires = pseudo_noise(i) * (-t * 16.0).exp() * 0.55;
+                body + wires
+            }
+            // Closed hi-hat (42, 44)
+            42 | 44 => pseudo_noise(i) * (-t * 65.0).exp() * 0.35,
+            // Open hi-hat (46)
+            46 => pseudo_noise(i) * (-t * 10.0).exp() * 0.32,
+            // Toms (41, 43, 45, 47, 48, 50)
+            41 | 43 | 45 | 47 | 48 | 50 => {
+                let base = 75.0 + (midi as f64 - 41.0) * 14.0;
+                let phase = std::f64::consts::TAU * (base * t + 0.9 * (1.0 - (-t * 18.0).exp()));
+                phase.sin() * (-t * 10.0).exp() * 0.65
+            }
+            // Crash / Ride (49, 51, 52, 57)
+            49 | 51 | 52 | 57 => {
+                let ring = (std::f64::consts::TAU * 520.0 * t).sin() * 0.12
+                    + (std::f64::consts::TAU * 790.0 * t).sin() * 0.09;
+                (pseudo_noise(i) * 0.28 + ring) * (-t * 3.8).exp()
+            }
+            // Fallback percussive rim/woodblock
+            _ => {
+                let hz = 220.0 + (midi as f64 % 12.0) * 55.0;
+                (std::f64::consts::TAU * hz * t).sin() * (-t * 28.0).exp() * 0.5
+            }
+        };
+        *sample = (sig * tail_env * 0.7) as f32;
     }
 }
 
@@ -578,12 +684,16 @@ mod tests {
     #[test]
     fn instruments_are_distinct_finite_and_timed() {
         let piano = instrument_note("piano", 60, "", 0.2, 22050);
-        for kind in ["electric", "bass", "organ", "synth"] {
-            let audio = instrument_note(kind, 60, "", 0.2, 22050);
+        for kind in ["electric", "bass", "organ", "synth", "guitar", "drums", "strings"] {
+            let midi = if kind == "drums" { 36 } else { 60 };
+            let audio = instrument_note(kind, midi, "", 0.2, 22050);
             assert_eq!(audio.samples.len(), 4410);
-            assert!(audio.samples.iter().all(|s| s.is_finite() && s.abs() < 1.0));
-            assert!(audio.samples.iter().any(|s| s.abs() > 0.01));
-            assert_ne!(audio.samples, piano.samples);
+            assert!(audio.samples.iter().all(|s| s.is_finite() && s.abs() < 1.0), "{kind}");
+            assert!(audio.samples.iter().any(|s| s.abs() > 0.01), "{kind}");
+            assert_ne!(audio.samples, piano.samples, "{kind}");
         }
+        let kick = instrument_note("drums", 36, "", 0.2, 22050);
+        let snare = instrument_note("drums", 38, "", 0.2, 22050);
+        assert_ne!(kick.samples, snare.samples);
     }
 }

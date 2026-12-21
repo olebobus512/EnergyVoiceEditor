@@ -196,6 +196,8 @@ enum Dsp {
     Gate(Gate),
     Delay(Delay),
     Reverb(Box<Reverb>),
+    Chorus(Chorus),
+    Gain(GainUtil),
 }
 
 impl Effect {
@@ -235,6 +237,8 @@ impl Effect {
             }),
             "delay" => Dsp::Delay(Delay::new(&p, rate, tempo)),
             "reverb" => Dsp::Reverb(Box::new(Reverb::new(&p, rate))),
+            "chorus" => Dsp::Chorus(Chorus::new(&p, rate)),
+            "gain" => Dsp::Gain(GainUtil::new(&p)),
             _ => return None,
         };
         Some(Self {
@@ -247,6 +251,7 @@ impl Effect {
         match &self.dsp {
             Dsp::Delay(delay) if delay.mix > 0.0 => delay.tail,
             Dsp::Reverb(reverb) if reverb.mix > 0.0 => reverb.tail,
+            Dsp::Chorus(chorus) if chorus.mix > 0.0 => 0.12,
             _ => 0.0,
         }
     }
@@ -295,11 +300,113 @@ impl Effect {
                     *frame = dsp.tick(*frame);
                 }
             }
+            Dsp::Chorus(dsp) => {
+                for frame in buffer {
+                    *frame = dsp.tick(*frame);
+                }
+            }
+            Dsp::Gain(dsp) => {
+                for frame in buffer {
+                    *frame = dsp.tick(*frame);
+                }
+            }
         }
         if let Some(meter) = meter {
             meter.reduction_db = meter.reduction_db.max(reduction);
             meter.gate_open = gate_open;
         }
+    }
+}
+
+struct Chorus {
+    left_buf: Vec<f32>,
+    right_buf: Vec<f32>,
+    write: usize,
+    phase: f64,
+    phase_inc: f64,
+    base_delay: f32,
+    depth: f32,
+    feedback: f32,
+    mix: f32,
+}
+
+impl Chorus {
+    fn new(p: &Params<'_>, rate: u32) -> Self {
+        let rate_f = rate as f32;
+        let max_delay_ms = 80.0;
+        let buf_len = ((max_delay_ms * 0.001 * rate_f).ceil() as usize).max(4);
+        Self {
+            left_buf: vec![0.0; buf_len],
+            right_buf: vec![0.0; buf_len],
+            write: 0,
+            phase: 0.0,
+            phase_inc: p.get("rate_hz") as f64 / f64::from(rate),
+            base_delay: p.get("delay_ms") * 0.001 * rate_f,
+            depth: p.get("depth_ms") * 0.001 * rate_f,
+            feedback: (p.get("feedback") * 0.01).clamp(0.0, 0.7),
+            mix: (p.get("mix") * 0.01).clamp(0.0, 1.0),
+        }
+    }
+
+    fn read_interp(buf: &[f32], write: usize, delay: f32) -> f32 {
+        let len = buf.len() as f32;
+        let clamped = delay.clamp(1.0, len - 2.0);
+        let mut read = write as f32 - clamped;
+        while read < 0.0 {
+            read += len;
+        }
+        let i0 = read.floor() as usize % buf.len();
+        let i1 = (i0 + 1) % buf.len();
+        let frac = read - read.floor();
+        buf[i0] * (1.0 - frac) + buf[i1] * frac
+    }
+
+    fn tick(&mut self, input: Frame) -> Frame {
+        let lfo_l = (TAU * self.phase).sin() as f32;
+        let lfo_r = (TAU * (self.phase + 0.25)).sin() as f32;
+        self.phase = (self.phase + self.phase_inc).fract();
+
+        let wet_l = Self::read_interp(&self.left_buf, self.write, self.base_delay + lfo_l * self.depth);
+        let wet_r = Self::read_interp(&self.right_buf, self.write, self.base_delay + lfo_r * self.depth);
+
+        self.left_buf[self.write] = input[0] + wet_l * self.feedback;
+        self.right_buf[self.write] = input[1] + wet_r * self.feedback;
+        self.write = (self.write + 1) % self.left_buf.len();
+
+        blend(input, [wet_l, wet_r], self.mix)
+    }
+}
+
+struct GainUtil {
+    left_gain: f32,
+    right_gain: f32,
+    mono: bool,
+}
+
+impl GainUtil {
+    fn new(p: &Params<'_>) -> Self {
+        let base = db(p.get("gain_db"));
+        let sign = if p.get("invert_phase") >= 0.5 { -1.0 } else { 1.0 };
+        let pan = (p.get("pan") * 0.01).clamp(-1.0, 1.0);
+        let angle = (pan + 1.0) * std::f32::consts::FRAC_PI_4;
+        // Center pan keeps unity gain (cos(pi/4) * sqrt(2) == 1.0).
+        let pan_l = angle.cos() * std::f32::consts::SQRT_2;
+        let pan_r = angle.sin() * std::f32::consts::SQRT_2;
+        Self {
+            left_gain: base * sign * pan_l,
+            right_gain: base * sign * pan_r,
+            mono: p.get("mono") >= 0.5,
+        }
+    }
+
+    fn tick(&mut self, input: Frame) -> Frame {
+        let (l, r) = if self.mono {
+            let mid = 0.5 * (input[0] + input[1]);
+            (mid, mid)
+        } else {
+            (input[0], input[1])
+        };
+        [l * self.left_gain, r * self.right_gain]
     }
 }
 
@@ -868,6 +975,14 @@ mod tests {
             (
                 "reverb",
                 json!({"decay":12, "size":100, "damping":0, "mix":100, "mode":2}),
+            ),
+            (
+                "chorus",
+                json!({"rate_hz":1.2, "depth_ms":6, "delay_ms":15, "feedback":20, "mix":50}),
+            ),
+            (
+                "gain",
+                json!({"gain_db":3, "pan":-25, "invert_phase":1, "mono":0}),
             ),
         ];
         for rate in [44100, 48000, 96000] {

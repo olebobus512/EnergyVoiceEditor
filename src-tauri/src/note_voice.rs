@@ -10,7 +10,7 @@ impl<'a> NoteVoice<'a> {
     pub fn resolve(id: &'a str, preset: Option<&'a Instrument>) -> Result<Self, String> {
         match (id, preset) {
             (_, Some(preset)) => Ok(Self::Preset(preset)),
-            ("" | "vocal" | "piano" | "electric" | "bass" | "organ" | "synth", None) => {
+            ("" | "vocal" | "piano" | "electric" | "bass" | "organ" | "synth" | "guitar" | "drums" | "strings", None) => {
                 Ok(Self::Builtin(id))
             }
             _ => Err(format!("Unknown instrument: {id}")),
