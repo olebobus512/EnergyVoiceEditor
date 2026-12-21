@@ -329,12 +329,21 @@ struct MeterFrame {
 pub struct MeterTimeline {
     pub interval_sec: f64,
     frames: Vec<MeterFrame>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub track_meters: Option<std::collections::HashMap<String, Vec<[f32; 2]>>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub master_stereo: Option<Vec<[f32; 2]>>,
 }
 
 impl MeterTimeline {
-    fn new(rate: u32) -> Self {
+    fn new(rate: u32, with_mixer: bool) -> Self {
         let interval = BLOCK_FRAMES * ((rate as usize / 20).div_ceil(BLOCK_FRAMES));
-        Self { interval_sec: interval as f64 / f64::from(rate), frames: Vec::new() }
+        Self {
+            interval_sec: interval as f64 / f64::from(rate),
+            frames: Vec::new(),
+            track_meters: if with_mixer { Some(std::collections::HashMap::new()) } else { None },
+            master_stereo: None,
+        }
     }
 
     fn record(&mut self, index: usize) -> &mut MeterFrame {
@@ -343,6 +352,18 @@ impl MeterTimeline {
         }
         &mut self.frames[index]
     }
+}
+
+fn compute_stereo_peaks(bus: &[Frame], first_frame: usize, window: usize) -> Vec<[f32; 2]> {
+    if bus.len() <= first_frame || window == 0 {
+        return Vec::new();
+    }
+    let slice = &bus[first_frame..];
+    slice.chunks(window).map(|chunk| {
+        chunk.iter().fold([0.0_f32; 2], |acc, frame| {
+            [acc[0].max(frame[0].abs()), acc[1].max(frame[1].abs())]
+        })
+    }).collect()
 }
 
 pub struct MixOptions<'a> {
@@ -354,6 +375,7 @@ pub struct MixOptions<'a> {
     pub master_volume: f32,
     pub master_effects: &'a Chain,
     pub monitor: Option<&'a Monitor>,
+    pub include_mixer_meters: bool,
 }
 
 fn extend_bus(bus: &mut Vec<Frame>, length: usize) -> Result<(), String> {
@@ -476,7 +498,9 @@ pub fn mix(tracks: &[MixTrack], opts: &MixOptions<'_>) -> Result<(Audio, Option<
     let from = (opts.from * f64::from(opts.rate)).round() as usize;
     let mut master_processor = opts.master_effects.prepare(opts.rate, opts.tempo);
     let mix_start = if master_processor.is_empty() { from } else { 0 };
-    let mut meters = opts.monitor.map(|_| MeterTimeline::new(opts.rate));
+    let mut meters = (opts.monitor.is_some() || opts.include_mixer_meters)
+        .then(|| MeterTimeline::new(opts.rate, opts.include_mixer_meters));
+    let meter_window = meters.as_ref().map_or(1, |t| (t.interval_sec * f64::from(opts.rate)).round() as usize);
     let mut master = Vec::new();
     let mut dry_end = 0;
     for track in tracks {
@@ -497,6 +521,12 @@ pub fn mix(tracks: &[MixTrack], opts: &MixOptions<'_>) -> Result<(Audio, Option<
                 frame[1] *= right;
             }
         }
+        if opts.include_mixer_meters && !track.id.is_empty() {
+            let peaks = compute_stereo_peaks(&bus, from.saturating_sub(start), meter_window);
+            if let Some(map) = meters.as_mut().and_then(|m| m.track_meters.as_mut()) {
+                map.insert(track.id.clone(), peaks);
+            }
+        }
         let Some(bus) = bus.get(skip..) else { continue };
         extend_bus(&mut master, bus.len())?;
         for (dst, src) in master.iter_mut().zip(bus) {
@@ -511,6 +541,12 @@ pub fn mix(tracks: &[MixTrack], opts: &MixOptions<'_>) -> Result<(Audio, Option<
     } else if opts.master_volume != 1.0 {
         for frame in &mut master {
             *frame = frame.map(|sample| sample * opts.master_volume);
+        }
+    }
+    if opts.include_mixer_meters {
+        let peaks = compute_stereo_peaks(&master, from.saturating_sub(mix_start), meter_window);
+        if let Some(m) = meters.as_mut() {
+            m.master_stereo = Some(peaks);
         }
     }
     let master = master.get(from - mix_start..).unwrap_or_default();
@@ -604,8 +640,45 @@ mod tests {
     fn options(master: &Chain) -> MixOptions<'_> {
         MixOptions {
             rate: 1000, from: 0.0, channels: 2, tempo: 120.0, include_tails: true,
-            master_volume: 1.0, master_effects: master, monitor: None,
+            master_volume: 1.0, master_effects: master, monitor: None, include_mixer_meters: false,
         }
+    }
+
+    #[test]
+    fn mixer_meters_report_stereo_peaks_per_track_and_master() {
+        let tracks = [
+            MixTrack {
+                id: "left".into(),
+                volume: 1.0,
+                pan: -1.0,
+                clips: vec![MixClip { audio: tone(1000, 1, 200, 0.5), start: 0.0 }],
+                ..MixTrack::default()
+            },
+            MixTrack {
+                id: "empty".into(),
+                volume: 1.0,
+                pan: 0.0,
+                clips: vec![],
+                ..MixTrack::default()
+            },
+        ];
+        let empty = Chain::default();
+        let (_, meters) = mix(&tracks, &MixOptions {
+            include_mixer_meters: true,
+            master_volume: 0.5,
+            ..options(&empty)
+        }).unwrap();
+        let meters = meters.expect("mixer meters should be present");
+        let per_track = meters.track_meters.expect("track_meters map should be present");
+        let left_peaks = per_track.get("left").expect("left track peaks");
+        assert!(!left_peaks.is_empty());
+        assert!((left_peaks[0][0] - 0.5).abs() < 1e-5);
+        assert!(left_peaks[0][1] < 1e-5);
+        assert!(per_track.get("empty").expect("empty track peaks").is_empty());
+        let master = meters.master_stereo.expect("master stereo peaks");
+        assert!(!master.is_empty());
+        assert!((master[0][0] - 0.25).abs() < 1e-5);
+        assert!(master[0][1] < 1e-5);
     }
 
     fn chain(entries: &[(&str, serde_json::Value)]) -> Chain {

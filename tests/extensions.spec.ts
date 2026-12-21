@@ -45,7 +45,24 @@ test.beforeEach(async ({ page }) => {
           view.setUint32(40, wav.length - 44, true);
           return wav.buffer;
         }
-        if (command === "singing_status" || command === "singing_install") return {root:"C:/singing",ready:command === "singing_install" || !(window as any).__missingSinger,backend:"Qixuan 2.7 / DiffSinger ONNX",provider:"CPU",sampleRate:44100};
+        if (command === "singing_status" || command === "singing_install" || command === "singing_update") {
+          if (command === "singing_install" || command === "singing_update") (window as any).__missingSinger = false;
+          return {root:"C:/singing",ready:!(window as any).__missingSinger,backend:"Qixuan 2.7 / DiffSinger ONNX",provider:"CPU",sampleRate:44100};
+        }
+        if (command === "singing_uninstall") {
+          (window as any).__missingSinger = true;
+          return {root:"C:/singing",ready:false,backend:"Qixuan 2.7 / DiffSinger ONNX",provider:"CPU",sampleRate:44100};
+        }
+        if (command === "singing_list_models") return [{id:"diffsinger:qixuan-2.7",name:"Qixuan 2.7",engine:"DiffSinger ONNX",providerId:"local-singing",languages:["en"],sizeBytes:473468237,installed:!(window as any).__missingSinger,status:(window as any).__missingSinger ? "missing" : "ready",license:"Qixuan Terms · OpenVPI CC BY-NC-SA 4.0",licenseUrl:"https://github.com/yqzhishen/qixuan-diffsinger",vocoderLicenseUrl:"https://openvpi.github.io/vocoders/",sampleRate:44100,root:"C:/singing",supportedParameters:[{id:"pitch",min:-12,max:12,defaultValue:0,step:0.5,unit:"st"},{id:"vibrato",min:0,max:1,defaultValue:0,step:0.01,unit:"%"},{id:"breathiness",min:-1,max:1,defaultValue:0,step:0.02,unit:"%"},{id:"energy",min:-1,max:1,defaultValue:0,step:0.02,unit:"%"},{id:"gender",min:-1,max:1,defaultValue:0,step:0.02,unit:"%"},{id:"phonemeTiming",min:0.5,max:2,defaultValue:1,step:0.02,unit:"×"}],unsupportedReason:null}];
+        if (command === "singing_diagnose") return {python312Found:true,python312Version:"Python 3.12.8",venvExists:true,packages:{onnxruntime:"1.20.1",numpy:"2.1.0",PyYAML:"6.0.2"},assetsTotal:17,assetsPresent:17,missingAssets:[],cacheFiles:2,cacheBytes:524288,root:"C:/singing",issues:[]};
+        if (command === "singing_clear_cache") return {removedFiles:2,freedBytes:524288};
+        if (command === "singing_check_lyrics") return ((args as {words:string[]})?.words ?? []).map(w => w.trim() === "-" ? {word:w,known:true,phonemes:["—"],kind:"melisma"} : {word:w,known:w.toLowerCase() !== "govno",phonemes:w.toLowerCase() === "govno" ? [] : ["en/aa"],kind:w.toLowerCase() === "govno" ? "unknown" : "word"});
+        if (command === "audio_waveform") return {durationSec:4.19,peaks:Array.from({length:120}, (_, i) => [-(0.2 + Math.abs(Math.sin(i * 0.27)) * 0.65), 0.2 + Math.abs(Math.sin(i * 0.27)) * 0.65])};
+        if (command === "list_voice_providers") return [
+          {id:"local-speech",name:"Local Speech (SAPI / Piper)",kind:"local",capabilities:["textToSpeech"],available:true,requiresApiKey:false,configured:true,statusMessage:"Ready (starts on demand)"},
+          {id:"local-singing",name:"Local Singing (DiffSinger ONNX)",kind:"local",capabilities:["singingSynthesis"],available:!(window as any).__missingSinger,requiresApiKey:false,configured:!(window as any).__missingSinger,statusMessage:"Model verified"},
+          {id:"elevenlabs",name:"ElevenLabs (Cloud TTS · BYOK)",kind:"cloud",capabilities:["textToSpeech"],available:true,requiresApiKey:true,configured:false,statusMessage:"API key not configured (optional)"}
+        ];
         if (command === "singing_render") {
           (window as any).__singingRequest = args;
           if ((args as {score:{notes:{lyric:string}[]}}).score.notes.some(note => note.lyric === "Govno"))
@@ -430,4 +447,53 @@ test("singing imports the selected note clip and Undo restores its mute state", 
   await page.keyboard.press("Control+z");
   await expect(page.locator('.head.muted')).toHaveCount(0);
   await expect(page.locator('.note-rect')).toHaveCount(1);
+});
+
+test("providers menu button opens Providers hub and removes ElevenLabs from Settings", async ({page}) => {
+  await page.getByRole("button", {name:"Settings", exact:true}).click();
+  await expect(page.getByText("ElevenLabs Cloud TTS")).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", {name:"Providers", exact:true}).click();
+  const dialog = page.getByRole("dialog", {name:"Voice providers"});
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByText("Local Singing (DiffSinger ONNX)")).toBeVisible();
+  await expect(dialog.getByText("ElevenLabs (Cloud TTS · BYOK)")).toBeVisible();
+  await page.screenshot({path:"test-results/providers-dialog.png"});
+  await dialog.getByRole("button", {name:"Configure", exact:true}).click();
+  await expect(page.getByRole("dialog", {name:"ElevenLabs Cloud TTS"})).toBeVisible();
+});
+
+test("mixer shows channel strips, FX inserts, solo/mute controls and Mono check", async ({page}) => {
+  await page.getByRole("button", {name:"View", exact:true}).click();
+  await page.getByText("Mixer", {exact:true}).click();
+  const mixer = page.getByRole("complementary", {name:"Mixer"});
+  await expect(mixer).toBeVisible();
+  await mixer.getByRole("button", {name:"+ Inst", exact:true}).click();
+  await expect(mixer.locator(".strip")).toHaveCount(3);
+  await mixer.locator(".strip").first().getByRole("button", {name:"S", exact:true}).click();
+  await expect(mixer.getByRole("button", {name:/Clear Solo/})).toBeEnabled();
+  await mixer.getByRole("button", {name:"MONO", exact:true}).click();
+  await expect(mixer.getByRole("button", {name:"MONO", exact:true})).toHaveAttribute("aria-pressed", "true");
+  await page.screenshot({path:"test-results/mixer-panel.png"});
+});
+
+test("singing studio full-line lyrics, vocal parameters, and model manager work end-to-end", async ({page}) => {
+  await page.getByRole("button", {name:"Singing studio", exact:true}).click();
+  const dialog = page.getByRole("dialog", {name:"Singing studio"});
+  const line = dialog.getByRole("textbox", {name:"Vocal lyrics", exact:true});
+  await line.fill("hello my dear friend");
+  await expect(dialog.getByRole("textbox", {name:"Word 1", exact:true})).toHaveValue("hello");
+  await expect(dialog.getByRole("textbox", {name:"Word 4", exact:true})).toHaveValue("friend");
+  await expect(dialog.getByText("Lyrics synced with notes")).toBeVisible();
+  // Adjust real supported parameter (Vibrato) and ensure it flows into singing_render
+  await dialog.getByRole("slider", {name:"Vibrato", exact:true}).fill("0.5");
+  await dialog.getByRole("button", {name:"Render singing", exact:true}).click();
+  await expect(dialog.getByText("4.19 s of audio · rendered in 24.0 s")).toBeVisible();
+  const req = await page.evaluate(() => (window as any).__singingRequest);
+  expect(req.score.parameters.vibratoDepth).toBeCloseTo(0.5, 2);
+  // Switch to Models tab and verify diagnostics appear
+  await dialog.getByRole("button", {name:"Models", exact:true}).click();
+  await expect(dialog.getByText("Python 3.12.8")).toBeVisible();
+  await expect(dialog.getByText("17 / 17")).toBeVisible();
+  await page.screenshot({path:"test-results/singing-models.png"});
 });

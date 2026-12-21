@@ -19,6 +19,7 @@ pub fn supports(request: &RenderRequest) -> bool {
                 .any(|fx| fx.enabled && matches!(fx.kind.as_str(), "reverb" | "delay"))
     };
     request.monitor.is_none()
+        && !request.include_mixer_meters
         && !needs_tail(&request.master_effects)
         && request
             .tracks

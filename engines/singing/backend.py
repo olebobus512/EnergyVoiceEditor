@@ -17,6 +17,10 @@ from score import PPQ, validate_score, pronunciation, load_dictionary
 
 ADAPTER = "eve-diffsinger-onnx/1"
 BANK_FOLDER = "models/qixuan/Qixuan_v2.7.0_DiffSinger_OpenUtau"
+ENGLISH_VOWELS = {
+    "en/aa", "en/ae", "en/ah", "en/ao", "en/aw", "en/ay", "en/eh", "en/er",
+    "en/ey", "en/ih", "en/iy", "en/ow", "en/oy", "en/uh", "en/uw",
+}
 
 
 def emit(event, **data):
@@ -81,17 +85,39 @@ def render(root, output, score):
     head, tail = round(.12 / frame_sec), round(.18 / frame_sec)
     inventory = json.loads((bank / acoustic_cfg["phonemes"]).read_text())
     dictionary = load_dictionary(bank / "dsdur/dsdict-en.yaml")
+    params = score.get("parameters") or {}
+    pitch_shift = float(params.get("pitchShift", 0.0))
+    vibrato_depth = float(params.get("vibratoDepth", 0.0))
+    vibrato_rate = float(params.get("vibratoRate", 5.5))
+    breathiness_offset = float(params.get("breathiness", 0.0))
+    energy_offset = float(params.get("energy", 0.0))
+    gender_val = float(params.get("gender", 0.0))
+    phoneme_timing = float(params.get("phonemeTiming", 1.0))
+
     groups = [(["SP"], head, score["notes"][0]["midi"])]
     previous = 0
+    last_vowel = None
     for index, note in enumerate(score["notes"], start=1):
         start = round(note["startTick"] * 60 / (score["tempo"] * PPQ * frame_sec))
         end = round((note["startTick"] + note["durationTick"]) * 60 / (score["tempo"] * PPQ * frame_sec))
         if start > previous:
             groups.append((["SP"], start - previous, note["midi"]))
-        try:
-            phones = pronunciation(note["lyric"], dictionary, inventory)
-        except ValueError as error:
-            raise ValueError(f"NOTE {index}: {error}") from error
+        raw_lyric = note["lyric"].strip()
+        if raw_lyric == "-":
+            if not last_vowel:
+                raise ValueError(f"NOTE {index}: continuation '-' requires a preceding sung note")
+            phones = [last_vowel]
+        else:
+            try:
+                phones = pronunciation(raw_lyric, dictionary, inventory)
+            except ValueError as error:
+                raise ValueError(f"NOTE {index}: {error}") from error
+            vowels = [p for p in phones if p in ENGLISH_VOWELS]
+            non_sp = [p for p in phones if p not in ("SP", "AP")]
+            if vowels:
+                last_vowel = vowels[-1]
+            elif non_sp:
+                last_vowel = non_sp[-1]
         if end - start < len(phones):
             raise ValueError("TIMING: too many phonemes for the note duration")
         groups.append((phones, end - start, note["midi"]))
@@ -127,8 +153,9 @@ def render(root, output, score):
     encoder, masks = run(dur_dir / dur_cfg["linguistic"], {
         **encoded(dur_dir, dur_cfg), "word_div": i64([[len(g) for g, _, _ in groups]]),
         "word_dur": i64([[n for _, n, _ in groups]])})
+    shifted_ph_midi = [max(36, min(96, round(midi + pitch_shift))) for g, _, midi in groups for _ in g]
     predictions = run(dur_dir / dur_cfg["dur"], {"encoder_out": encoder, "x_masks": masks,
-        "ph_midi": i64([[midi for g, _, midi in groups for _ in g]])})[0][0]
+        "ph_midi": i64([shifted_ph_midi])})[0][0]
     # Preserve every note boundary exactly after model duration prediction.
     durations, cursor = [], 0
     for g, frames, _ in groups:
@@ -140,7 +167,20 @@ def render(root, output, score):
             counts[idx] += 1
         durations.extend(counts.tolist()); cursor += len(g)
     ph_dur = i64([durations])
-    pitch = f32([[midi for _, frames, midi in groups for _ in range(frames)]])
+    pitch_frames = []
+    for g, frames, midi in groups:
+        base_pitch = max(36.0, min(96.0, float(midi) + pitch_shift))
+        is_voiced = any(p not in ("SP", "AP") for p in g)
+        dur_sec = frames * frame_sec
+        if is_voiced and vibrato_depth > 0.001 and dur_sec >= 0.30:
+            amp_st = vibrato_depth * 0.80
+            for k in range(frames):
+                t_note = k * frame_sec
+                ramp = min(1.0, t_note / 0.18)
+                pitch_frames.append(base_pitch + amp_st * ramp * np.sin(2.0 * np.pi * vibrato_rate * t_note))
+        else:
+            pitch_frames.extend([base_pitch] * frames)
+    pitch = f32([pitch_frames])
     f0 = (440 * np.power(2, (pitch - 69) / 12)).astype(np.float32)
     emit("progress", progress=.3, stage="expression")
     var_dir = bank / "dsvariance"
@@ -149,10 +189,16 @@ def render(root, output, score):
     breath, voicing = run(var_dir / var_cfg["variance"], {"encoder_out": encoder, "ph_dur": ph_dur,
         "pitch": pitch, "breathiness": np.zeros_like(pitch), "voicing": np.zeros_like(pitch),
         "retake": np.ones((*pitch.shape, 2), dtype=bool), "steps": steps})
+    if abs(breathiness_offset) > 1e-4:
+        breath = np.clip(breath + breathiness_offset * 12.0, -96.0, 0.0).astype(np.float32)
+    if abs(energy_offset) > 1e-4:
+        voicing = np.clip(voicing + energy_offset * 12.0, -96.0, 0.0).astype(np.float32)
     emit("progress", progress=.45, stage="acoustic")
     mel = run(bank / acoustic_cfg["acoustic"], {**encoded(bank, acoustic_cfg), "durations": ph_dur,
-        "f0": f0, "breathiness": breath, "voicing": voicing, "gender": np.zeros_like(pitch),
-        "velocity": np.ones_like(pitch), "depth": f32(acoustic_cfg["max_depth"]), "steps": steps})[0]
+        "f0": f0, "breathiness": breath, "voicing": voicing,
+        "gender": np.full_like(pitch, gender_val, dtype=np.float32),
+        "velocity": np.full_like(pitch, phoneme_timing, dtype=np.float32),
+        "depth": f32(acoustic_cfg["max_depth"]), "steps": steps})[0]
     emit("progress", progress=.8, stage="vocoder")
     voc_dir = root / "models/vocoder"
     voc_cfg = yaml.load((voc_dir / "vocoder.yaml").read_text(), Loader=yaml.CSafeLoader)

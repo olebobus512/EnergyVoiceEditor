@@ -404,6 +404,8 @@ pub struct RenderRequest {
     #[serde(default = "default_include_tails")]
     pub include_tails: bool,
     pub monitor: Option<audio::Monitor>,
+    #[serde(default)]
+    pub include_mixer_meters: bool,
     /// Target WAV file for exports. `None` renders a preview into the generated-audio folder.
     pub output: Option<String>,
 }
@@ -552,6 +554,7 @@ pub async fn render_mix(app: AppHandle, request: RenderRequest) -> CmdResult<Ren
             master_volume: request.master_volume,
             master_effects: &request.master_effects,
             monitor: request.monitor.as_ref(),
+            include_mixer_meters: request.include_mixer_meters,
         })?;
         audio::write_wav(&output, &mixed, request.bit_depth)?;
         Ok(RenderResult {

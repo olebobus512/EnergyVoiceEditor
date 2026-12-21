@@ -162,4 +162,6 @@ export interface MeterFrame {
 export interface MeterTimeline {
   intervalSec: number;
   frames: MeterFrame[];
+  trackMeters?: Record<string, [number, number][]>;
+  masterStereo?: [number, number][];
 }

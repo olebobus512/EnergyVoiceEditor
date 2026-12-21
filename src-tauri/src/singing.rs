@@ -102,14 +102,466 @@ pub async fn singing_install(app: AppHandle) -> Result<SingingStatus, String> {
             use std::os::windows::process::CommandExt;
             command.arg("-3.12").creation_flags(0x08000000);
         }
-        let output = command.arg("-I").arg(installer).arg("--root").arg(&target)
-            .stdin(Stdio::null()).output().map_err(|e| format!("PYTHON: {e}"))?;
-        if !output.status.success() {
-            let detail = String::from_utf8_lossy(&output.stderr);
-            return Err(detail.lines().rev().take(3).collect::<Vec<_>>().into_iter().rev().collect::<Vec<_>>().join("\n"));
+        command.arg("-I").arg(installer).arg("--root").arg(&target)
+            .env("PYTHONUTF8", "1")
+            .stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
+        let mut child = command.spawn().map_err(|e| format!("PYTHON: {e}"))?;
+        let stdout = child.stdout.take();
+        let stderr = child.stderr.take();
+        let log_app = app.clone();
+        let out_handle = std::thread::spawn(move || {
+            if let Some(stream) = stdout {
+                let reader = BufReader::new(stream);
+                for line in reader.lines().map_while(Result::ok) {
+                    if let Some(json_str) = line.strip_prefix("EVE_PROGRESS:") {
+                        if let Ok(val) = serde_json::from_str::<Value>(json_str) {
+                            let _ = log_app.emit("singing-install-progress", val);
+                        }
+                    } else if !line.trim().is_empty() {
+                        let _ = log_app.emit("worker-log", line);
+                    }
+                }
+            }
+        });
+        let err_lines = std::thread::spawn(move || {
+            let mut lines = Vec::new();
+            if let Some(stream) = stderr {
+                let reader = BufReader::new(stream);
+                for line in reader.lines().map_while(Result::ok) {
+                    lines.push(line);
+                }
+            }
+            lines
+        });
+        let status = child.wait().map_err(|e| e.to_string())?;
+        let _ = out_handle.join();
+        let stderr_lines = err_lines.join().unwrap_or_default();
+        if !status.success() {
+            return Err(stderr_lines.into_iter().rev().take(4).collect::<Vec<_>>().into_iter().rev().collect::<Vec<_>>().join("\n"));
         }
         singing_configure(app, target.to_string_lossy().into_owned())
     }).await.map_err(|e| e.to_string())?
+}
+
+#[derive(Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct VocalParameterSpec {
+    pub id: String,
+    pub min: f32,
+    pub max: f32,
+    pub default_value: f32,
+    pub step: f32,
+    pub unit: String,
+}
+
+#[derive(Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct SingingModelInfo {
+    pub id: String,
+    pub name: String,
+    pub engine: String,
+    pub provider_id: String,
+    pub languages: Vec<String>,
+    pub size_bytes: u64,
+    pub installed: bool,
+    pub status: String,
+    pub license: String,
+    pub license_url: String,
+    pub vocoder_license_url: String,
+    pub sample_rate: u32,
+    pub root: String,
+    pub supported_parameters: Vec<VocalParameterSpec>,
+    pub unsupported_reason: Option<String>,
+}
+
+fn qixuan_parameters() -> Vec<VocalParameterSpec> {
+    vec![
+        VocalParameterSpec { id: "pitch".into(), min: -12.0, max: 12.0, default_value: 0.0, step: 0.5, unit: "st".into() },
+        VocalParameterSpec { id: "vibrato".into(), min: 0.0, max: 1.0, default_value: 0.0, step: 0.01, unit: "%".into() },
+        VocalParameterSpec { id: "breathiness".into(), min: -1.0, max: 1.0, default_value: 0.0, step: 0.02, unit: "%".into() },
+        VocalParameterSpec { id: "energy".into(), min: -1.0, max: 1.0, default_value: 0.0, step: 0.02, unit: "%".into() },
+        VocalParameterSpec { id: "gender".into(), min: -1.0, max: 1.0, default_value: 0.0, step: 0.02, unit: "%".into() },
+        VocalParameterSpec { id: "phonemeTiming".into(), min: 0.5, max: 2.0, default_value: 1.0, step: 0.02, unit: "×".into() },
+    ]
+}
+
+#[tauri::command]
+pub fn singing_list_models(app: AppHandle) -> Result<Vec<SingingModelInfo>, String> {
+    let root_path = root(&app)?;
+    let is_ready = ready(&root_path) && script(&app)?.is_file();
+    let mut models = vec![SingingModelInfo {
+        id: "diffsinger:qixuan-2.7".into(),
+        name: "Qixuan 2.7".into(),
+        engine: "DiffSinger ONNX".into(),
+        provider_id: "local-singing".into(),
+        languages: vec!["en".into()],
+        size_bytes: 473_468_237,
+        installed: is_ready,
+        status: if is_ready { "ready".into() } else { "missing".into() },
+        license: "Qixuan Terms · OpenVPI CC BY-NC-SA 4.0".into(),
+        license_url: "https://github.com/yqzhishen/qixuan-diffsinger".into(),
+        vocoder_license_url: "https://openvpi.github.io/vocoders/".into(),
+        sample_rate: 44100,
+        root: root_path.to_string_lossy().into_owned(),
+        supported_parameters: qixuan_parameters(),
+        unsupported_reason: None,
+    }];
+    if let Ok(app_data) = app.path().app_data_dir() {
+        if let Ok(store) = crate::evbank::store::VoicebankStore::new(app_data.join("voicebanks")) {
+            for bank in store.list() {
+                if bank.synthesis_types.iter().any(|t| t.eq_ignore_ascii_case("singing")) || bank.usable_backends.is_empty() {
+                    let has_backend = !bank.usable_backends.is_empty();
+                    models.push(SingingModelInfo {
+                        id: format!("evbank:{}", bank.id),
+                        name: bank.name,
+                        engine: bank.supported_backends.first().cloned().unwrap_or_else(|| "evbank".into()),
+                        provider_id: "evbank".into(),
+                        languages: bank.languages,
+                        size_bytes: bank.size_bytes,
+                        installed: true,
+                        status: if has_backend { "ready".into() } else { "unsupported".into() },
+                        license: bank.license.as_ref().map(|l| l.name.clone()).unwrap_or_default(),
+                        license_url: bank.license.and_then(|l| l.url).unwrap_or_default(),
+                        vocoder_license_url: String::new(),
+                        sample_rate: 44100,
+                        root: bank.path,
+                        supported_parameters: vec![],
+                        unsupported_reason: if has_backend { None } else { Some("No compatible singing backend in this version yet.".into()) },
+                    });
+                }
+            }
+        }
+    }
+    Ok(models)
+}
+
+#[tauri::command]
+pub async fn singing_update(app: AppHandle) -> Result<SingingStatus, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let _guard = INSTALLATION.try_lock().map_err(|_| "INSTALL_BUSY".to_string())?;
+        if std::env::var_os("ENERGY_SINGING_HOME").is_some() {
+            return Err("ENERGY_SINGING_HOME overrides the installation folder".into());
+        }
+        let installer = if cfg!(debug_assertions) {
+            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../tools/setup_singing.py")
+        } else {
+            app.path().resource_dir().map_err(|e| e.to_string())?.join("tools/setup_singing.py")
+        };
+        let target = root(&app)?;
+        std::fs::create_dir_all(&target).map_err(|e| e.to_string())?;
+        let mut command = Command::new(if cfg!(windows) { "py" } else { "python3.12" });
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            command.arg("-3.12").creation_flags(0x08000000);
+        }
+        command.arg("-I").arg(installer).arg("--root").arg(&target)
+            .env("PYTHONUTF8", "1")
+            .stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
+        let mut child = command.spawn().map_err(|e| format!("PYTHON: {e}"))?;
+        let stdout = child.stdout.take();
+        let stderr = child.stderr.take();
+        let log_app = app.clone();
+        let out_handle = std::thread::spawn(move || {
+            if let Some(stream) = stdout {
+                for line in BufReader::new(stream).lines().map_while(Result::ok) {
+                    if let Some(json_str) = line.strip_prefix("EVE_PROGRESS:") {
+                        if let Ok(val) = serde_json::from_str::<Value>(json_str) {
+                            let _ = log_app.emit("singing-install-progress", val);
+                        }
+                    } else if !line.trim().is_empty() {
+                        let _ = log_app.emit("worker-log", line);
+                    }
+                }
+            }
+        });
+        let err_lines = std::thread::spawn(move || {
+            stderr.map(|s| BufReader::new(s).lines().map_while(Result::ok).collect::<Vec<_>>()).unwrap_or_default()
+        });
+        let status = child.wait().map_err(|e| e.to_string())?;
+        let _ = out_handle.join();
+        let stderr_lines = err_lines.join().unwrap_or_default();
+        if !status.success() {
+            return Err(stderr_lines.into_iter().rev().take(4).collect::<Vec<_>>().into_iter().rev().collect::<Vec<_>>().join("\n"));
+        }
+        singing_status(app)
+    }).await.map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub async fn singing_uninstall(app: AppHandle) -> Result<SingingStatus, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let _guard = INSTALLATION.try_lock().map_err(|_| "INSTALL_BUSY".to_string())?;
+        if std::env::var_os("ENERGY_SINGING_HOME").is_some() {
+            return Err("ENERGY_SINGING_HOME overrides the installation folder".into());
+        }
+        let target = root(&app)?;
+        let managed = app.path().app_data_dir().map_err(|e| e.to_string())?.join("singing");
+        let target_canon = target.canonicalize().unwrap_or_else(|_| target.clone());
+        let managed_canon = managed.canonicalize().unwrap_or_else(|_| managed.clone());
+        let is_managed = target_canon == managed_canon || target.join("installation.json").is_file();
+        if !is_managed {
+            return Err("Cannot uninstall an unmanaged external runtime folder".into());
+        }
+        for sub in ["models", "venv"] {
+            let p = target.join(sub);
+            if p.exists() {
+                let _ = std::fs::remove_dir_all(&p);
+            }
+        }
+        let manifest = target.join("installation.json");
+        if manifest.is_file() {
+            let _ = std::fs::remove_file(manifest);
+        }
+        if let Ok(cfg) = config_path(&app) {
+            if cfg.is_file() {
+                let _ = std::fs::remove_file(cfg);
+            }
+        }
+        singing_status(app)
+    }).await.map_err(|e| e.to_string())?
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SingingDiagnostics {
+    pub python312_found: bool,
+    pub python312_version: String,
+    pub venv_exists: bool,
+    pub packages: std::collections::BTreeMap<String, String>,
+    pub assets_total: usize,
+    pub assets_present: usize,
+    pub missing_assets: Vec<String>,
+    pub cache_files: usize,
+    pub cache_bytes: u64,
+    pub root: String,
+    pub issues: Vec<String>,
+}
+
+#[tauri::command]
+pub async fn singing_diagnose(app: AppHandle) -> Result<SingingDiagnostics, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let root_path = root(&app)?;
+        let mut issues = Vec::new();
+        let mut py_cmd = Command::new(if cfg!(windows) { "py" } else { "python3.12" });
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            py_cmd.arg("-3.12").creation_flags(0x08000000);
+        }
+        let (python312_found, python312_version) = match py_cmd.arg("--version").output() {
+            Ok(out) if out.status.success() => (true, String::from_utf8_lossy(&out.stdout).trim().to_string()),
+            _ => {
+                issues.push("Python 3.12 not found in PATH.".into());
+                (false, String::new())
+            }
+        };
+        let venv_py = python(&root_path);
+        let venv_exists = venv_py.is_file();
+        let mut packages = std::collections::BTreeMap::new();
+        if venv_exists {
+            let mut probe = Command::new(&venv_py);
+            #[cfg(windows)]
+            {
+                use std::os::windows::process::CommandExt;
+                probe.creation_flags(0x08000000);
+            }
+            let code = "import json, importlib.metadata as m; out={}; \
+for p in ['onnxruntime','numpy','PyYAML']: \
+    try: out[p]=m.version(p) \
+    except Exception: out[p]='missing' \
+print(json.dumps(out))";
+            if let Ok(out) = probe.args(["-c", code]).output() {
+                if out.status.success() {
+                    if let Ok(map) = serde_json::from_slice::<std::collections::BTreeMap<String, String>>(&out.stdout) {
+                        for (k, v) in &map {
+                            if v == "missing" {
+                                issues.push(format!("Missing Python package: {k}"));
+                            }
+                        }
+                        packages = map;
+                    }
+                }
+            }
+        } else {
+            issues.push("Singing virtual environment (venv) is not installed.".into());
+        }
+        let expected: std::collections::BTreeMap<String, String> = serde_json::from_str(MODEL_ASSETS).unwrap_or_default();
+        let assets_total = expected.len();
+        let mut missing_assets = Vec::new();
+        for key in expected.keys() {
+            if !root_path.join(key).is_file() {
+                missing_assets.push(key.clone());
+            }
+        }
+        let assets_present = assets_total.saturating_sub(missing_assets.len());
+        if !missing_assets.is_empty() {
+            issues.push(format!("{} of {} model files are missing.", missing_assets.len(), assets_total));
+        }
+        let cache_dir = app.path().app_data_dir().map(|d| d.join("generated/singing")).unwrap_or_default();
+        let mut cache_files = 0usize;
+        let mut cache_bytes = 0u64;
+        if let Ok(entries) = std::fs::read_dir(&cache_dir) {
+            for entry in entries.flatten() {
+                if let Ok(meta) = entry.metadata() {
+                    if meta.is_file() {
+                        cache_files += 1;
+                        cache_bytes += meta.len();
+                    }
+                }
+            }
+        }
+        Ok(SingingDiagnostics {
+            python312_found,
+            python312_version,
+            venv_exists,
+            packages,
+            assets_total,
+            assets_present,
+            missing_assets,
+            cache_files,
+            cache_bytes,
+            root: root_path.to_string_lossy().into_owned(),
+            issues,
+        })
+    }).await.map_err(|e| e.to_string())?
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CacheClearResult {
+    pub removed_files: usize,
+    pub freed_bytes: u64,
+}
+
+#[tauri::command]
+pub async fn singing_clear_cache(app: AppHandle) -> Result<CacheClearResult, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let dir = app.path().app_data_dir().map_err(|e| e.to_string())?.join("generated/singing");
+        let mut removed_files = 0usize;
+        let mut freed_bytes = 0u64;
+        if let Ok(entries) = std::fs::read_dir(&dir) {
+            for entry in entries.flatten() {
+                let p = entry.path();
+                if p.is_file() && p.extension().is_some_and(|e| e == "wav" || e == "json") {
+                    let size = entry.metadata().map(|m| m.len()).unwrap_or(0);
+                    if std::fs::remove_file(&p).is_ok() {
+                        removed_files += 1;
+                        freed_bytes += size;
+                    }
+                }
+            }
+        }
+        Ok(CacheClearResult { removed_files, freed_bytes })
+    }).await.map_err(|e| e.to_string())?
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LyricCheckItem {
+    pub word: String,
+    pub known: bool,
+    pub phonemes: Vec<String>,
+    pub kind: String,
+}
+
+fn load_dict_and_inventory(root: &Path) -> Option<(std::collections::HashMap<String, Vec<String>>, std::collections::HashSet<String>)> {
+    static CACHE: std::sync::OnceLock<Mutex<Option<(PathBuf, std::collections::HashMap<String, Vec<String>>, std::collections::HashSet<String>)>>> = std::sync::OnceLock::new();
+    let cache = CACHE.get_or_init(|| Mutex::new(None));
+    if let Ok(guard) = cache.lock() {
+        if let Some((cached_root, dict, inv)) = guard.as_ref() {
+            if cached_root == root {
+                return Some((dict.clone(), inv.clone()));
+            }
+        }
+    }
+    let bank = root.join("models/qixuan/Qixuan_v2.7.0_DiffSinger_OpenUtau");
+    let dict_raw = std::fs::read_to_string(bank.join("dsdur/dsdict-en.yaml")).ok()?;
+    let inv_raw = std::fs::read_to_string(bank.join("0101_qixuan_muon1_acoustic.phonemes.json")).ok()?;
+    let inv_map: std::collections::HashMap<String, Value> = serde_json::from_str(&inv_raw).ok()?;
+    let inv: std::collections::HashSet<String> = inv_map.into_keys().collect();
+    let mut dict = std::collections::HashMap::new();
+    // Parse OpenUtau dsdict-en.yaml entries: "- grapheme: foo\n  phonemes: [p1, p2]" or block list.
+    let mut current_word: Option<String> = None;
+    let mut in_phonemes = false;
+    let mut current_phones: Vec<String> = Vec::new();
+    let flush = |dict: &mut std::collections::HashMap<String, Vec<String>>, w: &mut Option<String>, phones: &mut Vec<String>| {
+        if let Some(word) = w.take() {
+            if !phones.is_empty() {
+                dict.insert(word, std::mem::take(phones));
+            }
+        }
+        phones.clear();
+    };
+    for raw_line in dict_raw.lines() {
+        let line = raw_line.trim().trim_start_matches('\u{feff}');
+        if let Some(rest) = line.strip_prefix("- grapheme:").or_else(|| line.strip_prefix("grapheme:")) {
+            flush(&mut dict, &mut current_word, &mut current_phones);
+            let w = rest.trim().trim_matches('"').trim_matches('\'').to_lowercase();
+            current_word = if w.is_empty() { None } else { Some(w) };
+            in_phonemes = false;
+        } else if let Some(rest) = line.strip_prefix("phonemes:") {
+            let val = rest.trim();
+            if val.starts_with('[') && val.ends_with(']') {
+                current_phones = val[1..val.len() - 1]
+                    .split(',')
+                    .map(|s| s.trim().trim_matches('"').trim_matches('\'').to_string())
+                    .filter(|s| !s.is_empty())
+                    .collect();
+                in_phonemes = false;
+            } else {
+                in_phonemes = true;
+            }
+        } else if in_phonemes {
+            if let Some(item) = line.strip_prefix("- ") {
+                let p = item.trim().trim_matches('"').trim_matches('\'');
+                if !p.is_empty() { current_phones.push(p.to_string()); }
+            } else if !line.is_empty() && !line.starts_with('#') {
+                in_phonemes = false;
+            }
+        }
+    }
+    flush(&mut dict, &mut current_word, &mut current_phones);
+    if dict.is_empty() {
+        return None;
+    }
+    if let Ok(mut guard) = cache.lock() {
+        *guard = Some((root.to_path_buf(), dict.clone(), inv.clone()));
+    }
+    Some((dict, inv))
+}
+
+#[tauri::command]
+pub fn singing_check_lyrics(app: AppHandle, words: Vec<String>) -> Result<Vec<LyricCheckItem>, String> {
+    let root_path = root(&app)?;
+    let Some((dict, inv)) = load_dict_and_inventory(&root_path) else {
+        return Ok(vec![]);
+    };
+    let normalize = |p: &str| {
+        let up = p.to_uppercase();
+        if up == "SP" || up == "AP" { up }
+        else if p.contains('/') { p.to_string() }
+        else { format!("en/{}", p.to_lowercase()) }
+    };
+    Ok(words.into_iter().map(|word| {
+        let trimmed = word.trim();
+        if trimmed == "-" {
+            return LyricCheckItem { word, known: true, phonemes: vec!["—".into()], kind: "melisma".into() };
+        }
+        let lower = trimmed.to_lowercase();
+        if lower.starts_with('[') && lower.ends_with(']') {
+            let phones: Vec<String> = lower[1..lower.len() - 1].split_whitespace().map(normalize).collect();
+            let valid = !phones.is_empty() && phones.len() <= 32 && phones.iter().all(|p| inv.contains(p));
+            let kind = if phones.iter().all(|p| p == "SP" || p == "AP") { "pause" } else { "phoneme" };
+            return LyricCheckItem { word, known: valid, phonemes: phones, kind: kind.into() };
+        }
+        if let Some(raw_phones) = dict.get(&lower) {
+            let phones: Vec<String> = raw_phones.iter().map(|p| normalize(p)).collect();
+            let valid = phones.iter().all(|p| inv.contains(p));
+            return LyricCheckItem { word, known: valid, phonemes: phones, kind: "word".into() };
+        }
+        LyricCheckItem { word, known: false, phonemes: vec![], kind: "unknown".into() }
+    }).collect())
 }
 
 #[tauri::command]

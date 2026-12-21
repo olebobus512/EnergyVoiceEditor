@@ -21,9 +21,16 @@ export interface MenuDef {
 
 <script setup lang="ts">
 import { onMounted, onUnmounted, ref } from "vue";
+import M3Icon from "./M3Icon.vue";
 
 const props = defineProps<{
   menus: MenuDef[];
+  providersLabel?: string;
+  providersActive?: boolean;
+}>();
+
+const emit = defineEmits<{
+  openProviders: [];
 }>();
 
 const root = ref<HTMLElement | null>(null);
@@ -219,6 +226,16 @@ onUnmounted(() => {
           </template>
         </div>
       </div>
+
+      <button
+        v-if="providersLabel"
+        class="menu-title providers-btn"
+        :class="{ active: providersActive }"
+        @click="close(); emit('openProviders')"
+      >
+        <M3Icon name="providers" :size="14" />
+        <span>{{ providersLabel }}</span>
+      </button>
     </div>
   </nav>
 </template>
@@ -292,6 +309,23 @@ onUnmounted(() => {
 .menu-title.active {
   background: var(--m3-surface-control-hover);
   color: var(--text);
+}
+
+.providers-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: 6px;
+  color: var(--text);
+  background: color-mix(in srgb, var(--m3-surface-control) 75%, transparent);
+  border: 1px solid var(--m3-outline-variant);
+}
+
+.providers-btn:hover,
+.providers-btn.active {
+  background: var(--m3-tonal-bg);
+  color: var(--m3-on-primary-container);
+  border-color: color-mix(in srgb, var(--accent) 40%, transparent);
 }
 
 .dropdown {

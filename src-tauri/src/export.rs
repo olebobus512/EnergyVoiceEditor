@@ -230,6 +230,7 @@ fn render_tracks_to_audio(
             master_volume,
             master_effects: master_fx,
             monitor: None,
+            include_mixer_meters: false,
         },
     )?;
     if let Some(end_sec) = to_sec {

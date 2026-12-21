@@ -17,6 +17,7 @@ import TrackEffects from "./components/TrackEffects.vue";
 import SpeechStudio from "./components/SpeechStudio.vue";
 import SingingStudio from "./components/SingingStudio.vue";
 import ElevenLabsStudio from "./components/ElevenLabsStudio.vue";
+import ProvidersDialog from "./components/ProvidersDialog.vue";
 import ExportDialog from "./components/ExportDialog.vue";
 import DiagnosticsDialog from "./components/DiagnosticsDialog.vue";
 import VoiceCatalog from "./components/VoiceCatalog.vue";
@@ -123,6 +124,9 @@ const currentFxTrack = computed(() => fxTarget.value === "track" ? selectedTrack
 const effectsOpen = computed(() => fxTarget.value === "master" || Boolean(currentFxTrack.value));
 const fxEffectId = ref<string>();
 const meter = ref<MeterFrame>();
+const trackMeters = ref<Record<string, [number, number]>>({});
+const masterStereo = ref<[number, number]>([0, 0]);
+const masterMono = ref(false);
 let previewMeters: MeterTimeline | undefined;
 let previewMonitor: MixMonitor | undefined;
 let meterIndex = -1;
@@ -133,6 +137,7 @@ const showVoiceCatalog = ref(false);
 const showSpeech = ref(false);
 const showSinging = ref(false);
 const showElevenLabs = ref(false);
+const showProviders = ref(false);
 const showExportDialog = ref(false);
 const showDiagnostics = ref(false);
 const showMixer = ref(false);
@@ -155,6 +160,8 @@ let resumeAfterSeek = false;
 
 const previewSignature = computed(() => JSON.stringify({
   monitor: monitorTarget(),
+  mono: masterMono.value,
+  mixer: showMixer.value,
   tempo: doc.project.tempo,
   master: [doc.masterVolume, doc.project.masterEffects],
   tracks: doc.project.tracks.map(({ id, effects, muted, solo, volume, pan }) => ({ id, effects, muted, solo, volume, pan })),
@@ -230,6 +237,7 @@ function closeTransient() {
   showSpeech.value = false;
   showSinging.value = false;
   showElevenLabs.value = false;
+  showProviders.value = false;
   showExportDialog.value = false;
   showDiagnostics.value = false;
   showVoicebanks.value = false;
@@ -579,6 +587,8 @@ function stopPlayback() {
   previewMeters = undefined;
   previewMonitor = undefined;
   meter.value = undefined;
+  trackMeters.value = {};
+  masterStereo.value = [0, 0];
   meterIndex = -1;
 }
 
@@ -621,15 +631,26 @@ function playbackLoop(timestamp: number) {
 
   if (audio) {
     doc.playhead = playStart + audio.currentTime;
-    const target = monitorTarget();
-    const timeline = target && previewMonitor?.trackId === target.trackId ? previewMeters : undefined;
+    const timeline = previewMeters;
     const index = timeline ? Math.floor(audio.currentTime / timeline.intervalSec) : -1;
     if (meterIndex !== index) {
       meterIndex = index;
-      const reading = timeline?.frames[index];
+      const target = monitorTarget();
+      const fxTimeline = target && previewMonitor?.trackId === target.trackId ? timeline : undefined;
+      const reading = fxTimeline?.frames[index];
       meter.value = reading && previewMonitor?.effectId !== target?.effectId
         ? { ...reading, effect: { reductionDb: 0, gateOpen: null } }
         : reading;
+      if (timeline?.trackMeters) {
+        const next: Record<string, [number, number]> = {};
+        for (const [id, frames] of Object.entries(timeline.trackMeters)) {
+          next[id] = frames[index] ?? [0, 0];
+        }
+        trackMeters.value = next;
+      }
+      if (timeline?.masterStereo) {
+        masterStereo.value = timeline.masterStereo[index] ?? [0, 0];
+      }
     }
   }
 
@@ -659,10 +680,10 @@ async function togglePlayback() {
   await renderPreview(false);
 }
 
-function mixRequest(fromSec: number, output: string | null, includeTails = true, monitor?: MixMonitor) {
+function mixRequest(fromSec: number, output: string | null, includeTails = true, monitor?: MixMonitor, forPreview = false) {
   return {
     sampleRate: doc.project.sampleRate,
-    channels: 2,
+    channels: forPreview && masterMono.value ? 1 : 2,
     bitDepth: 16,
     fromSec,
     tempo: doc.project.tempo ?? 120,
@@ -671,6 +692,7 @@ function mixRequest(fromSec: number, output: string | null, includeTails = true,
     tracks: renderTracks(),
     includeTails,
     monitor,
+    includeMixerMeters: forPreview && showMixer.value,
     output,
   };
 }
@@ -696,7 +718,7 @@ async function renderPreview(refresh: boolean, countIn = true) {
   let next: HTMLAudioElement | undefined;
   let url = "";
   try {
-    const result = await invoke<RenderResult>("render_mix", { request: mixRequest(start, null, true, monitor) });
+    const result = await invoke<RenderResult>("render_mix", { request: mixRequest(start, null, true, monitor, true) });
     const data = await invoke<ArrayBuffer>("read_mix_preview", { path: result.path });
     if (generation !== previewGeneration) return;
     if (!result.durationSec || (refresh && (audio?.currentTime ?? 0) >= result.durationSec)) {
@@ -993,7 +1015,7 @@ function shortcutLabel(id: ActionId): string {
 }
 
 function runAction(id: ActionId) {
-  if (dialog.value || showSettings.value || showVoicebanks.value || showExtensions.value || showVoiceCatalog.value || showSpeech.value || showSinging.value || showElevenLabs.value || showExportDialog.value || showDiagnostics.value) {
+  if (dialog.value || showSettings.value || showVoicebanks.value || showExtensions.value || showVoiceCatalog.value || showSpeech.value || showSinging.value || showElevenLabs.value || showProviders.value || showExportDialog.value || showDiagnostics.value) {
     if (id === "escape") closeTransient();
     return;
   }
@@ -1352,7 +1374,6 @@ const menus = computed<MenuDef[]>(() => [
       { label: t("preferences"), action: () => (showSettings.value = true) },
       { separator: true },
       { label: t("vcTitle"), action: () => (showVoiceCatalog.value = true) },
-      { label: t("elTitle"), action: () => (showElevenLabs.value = true) },
       { label: t("extensions"), action: () => (showExtensions.value = true) },
       { label: t("voicebankManager") + "...", action: () => (showVoicebanks.value = true) },
     ],
@@ -1444,8 +1465,8 @@ onUnmounted(() => {
 
 <template>
   <div class="app" :style="{ '--term-w': `${ws.terminalWidth}px`, '--bottom-h': `${ws.bottomHeight}px` }">
-    <!-- Top Menu Bar with Logo & Menus -->
-    <MenuBar :menus="menus" />
+    <!-- Top Menu Bar with Logo, Menus & Providers Hub -->
+    <MenuBar :menus="menus" :providers-label="t('providers')" :providers-active="showProviders" @open-providers="showProviders = true" />
 
     <!-- Transport Bar — Android Material 3 Expressive (M3E) on Matte Frosted Glass -->
     <header class="transport-panel">
@@ -1630,6 +1651,11 @@ onUnmounted(() => {
             v-if="showMixer"
             class="piano-pane"
             :active-meter="meter"
+            :track-meters="trackMeters"
+            :master-stereo="masterStereo"
+            :master-mono="masterMono"
+            @toggle-mono="masterMono = !masterMono"
+            @add-track="addTrackOf"
             @open-track-fx="openTrackEffects"
             @open-master-fx="openMasterEffects"
             @close="showMixer = false"
@@ -1656,6 +1682,16 @@ onUnmounted(() => {
     <SpeechStudio v-if="showSpeech" @close="showSpeech = false" />
     <SingingStudio v-if="showSinging" @close="showSinging = false" />
     <ElevenLabsStudio v-if="showElevenLabs" @close="showElevenLabs = false" />
+    <ProvidersDialog
+      v-if="showProviders"
+      @close="showProviders = false"
+      @open-elevenlabs="showProviders = false; showElevenLabs = true"
+      @open-singing="showProviders = false; showSinging = true"
+      @open-speech="showProviders = false; showSpeech = true"
+      @open-catalog="showProviders = false; showVoiceCatalog = true"
+      @open-voicebanks="showProviders = false; showVoicebanks = true"
+      @open-diagnostics="showProviders = false; showDiagnostics = true"
+    />
     <ExportDialog v-if="showExportDialog" @close="showExportDialog = false" />
     <DiagnosticsDialog v-if="showDiagnostics" @close="showDiagnostics = false" />
     <VoiceCatalog v-if="showVoiceCatalog" @close="showVoiceCatalog = false" @installed="refreshVoices" @singing="showVoiceCatalog = false; showSinging = true" />

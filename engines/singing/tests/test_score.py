@@ -55,5 +55,22 @@ class ScoreTests(unittest.TestCase):
         for changed in ({**self.score, "apiVersion": True}, {**self.score, "expression": {}}, {**self.score, "language": "ja"}):
             with self.assertRaises(ValueError): validate_score(changed)
 
+    def test_parameters_and_melisma_contract(self):
+        params = {"pitchShift": 2.0, "vibratoDepth": 0.5, "vibratoRate": 5.5,
+                  "breathiness": -0.2, "energy": 0.3, "gender": 0.1, "phonemeTiming": 1.1}
+        valid = {**self.score, "parameters": params}
+        validate_score(valid)
+        self.assertNotEqual(cache_key(self.score, {"m": "1"}), cache_key(valid, {"m": "1"}))
+        for bad in ({"pitchShift": 20}, {"vibratoDepth": 1.5}, {"unknown": 0.1}, {"gender": True}, {"phonemeTiming": 0.1}):
+            with self.assertRaises(ValueError):
+                validate_score({**self.score, "parameters": bad})
+        melisma = copy.deepcopy(self.score)
+        melisma["notes"][1]["lyric"] = "-"
+        validate_score(melisma)
+        bad_melisma = copy.deepcopy(self.score)
+        bad_melisma["notes"][0]["lyric"] = "-"
+        with self.assertRaises(ValueError):
+            validate_score(bad_melisma)
+
 
 if __name__ == "__main__": unittest.main()
