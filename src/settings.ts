@@ -80,6 +80,11 @@ export interface PrivacySettings {
   verboseDiagnosticsLog: boolean;
 }
 
+export interface VoiceProviderSettings {
+  /** Azure AI Speech region (e.g. "westeurope"); API keys are kept in the OS vault. */
+  azureRegion: string | null;
+}
+
 export interface Settings {
   schemaVersion: number;
   language: Locale;
@@ -92,6 +97,7 @@ export interface Settings {
   privacy: PrivacySettings;
   shortcuts: Record<string, string>;
   recentProjects: string[];
+  voiceProviders: VoiceProviderSettings;
 }
 
 export const DEFAULT_GENERAL: GeneralSettings = {
@@ -216,6 +222,10 @@ export const DEFAULT_PRIVACY: PrivacySettings = {
   verboseDiagnosticsLog: false,
 };
 
+export const DEFAULT_VOICE_PROVIDERS: VoiceProviderSettings = {
+  azureRegion: null,
+};
+
 export const settings = reactive<Settings>({
   schemaVersion: CURRENT_SCHEMA_VERSION,
   language: "en",
@@ -228,6 +238,7 @@ export const settings = reactive<Settings>({
   privacy: { ...DEFAULT_PRIVACY },
   shortcuts: {},
   recentProjects: [],
+  voiceProviders: { ...DEFAULT_VOICE_PROVIDERS },
 });
 
 /** Plain copy; structuredClone cannot clone Vue reactive proxies. */
@@ -249,6 +260,7 @@ function replaceSettings(next: Partial<Settings>) {
   Object.assign(settings.privacy, DEFAULT_PRIVACY, next.privacy ?? {});
   settings.shortcuts = { ...(next.shortcuts ?? {}) };
   settings.recentProjects = Array.isArray(next.recentProjects) ? next.recentProjects : [];
+  Object.assign(settings.voiceProviders, DEFAULT_VOICE_PROVIDERS, next.voiceProviders ?? {});
 }
 
 /** Writes the theme into CSS variables, motion/glass/density flags, UI scale, and document language/dir. */

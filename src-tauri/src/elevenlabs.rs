@@ -138,7 +138,7 @@ fn write_pcm_s16le_to_wav(pcm: &[u8], out_path: &Path, rate: u32) -> Result<f64,
     Ok(frames as f64 / f64::from(rate))
 }
 
-fn ensure_cloud_allowed(app: &AppHandle) -> Result<(), String> {
+pub(crate) fn ensure_cloud_allowed(app: &AppHandle) -> Result<(), String> {
     let allowed = app
         .path()
         .app_config_dir()

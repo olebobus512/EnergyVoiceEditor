@@ -12,6 +12,7 @@ mod commands;
 mod credentials;
 mod diagnostics;
 mod elevenlabs;
+mod providers_cloud;
 mod evbank;
 mod export;
 mod midi;
@@ -89,6 +90,10 @@ pub fn run() {
             credentials::elevenlabs_set_api_key,
             credentials::elevenlabs_has_api_key,
             credentials::elevenlabs_delete_api_key,
+            credentials::provider_set_api_key,
+            credentials::provider_has_api_key,
+            credentials::provider_delete_api_key,
+            providers_cloud::provider_test_connection,
             elevenlabs::elevenlabs_test_connection,
             elevenlabs::elevenlabs_list_voices,
             elevenlabs::elevenlabs_list_models,

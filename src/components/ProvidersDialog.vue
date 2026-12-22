@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from "vue";
+import { computed, onMounted, reactive, ref } from "vue";
 import { invoke } from "@tauri-apps/api/core";
 import { t } from "../i18n";
+import { cloneSettings, persistSettings, settings } from "../settings";
 import M3Icon from "./M3Icon.vue";
 
 interface VoiceProviderInfo {
@@ -26,8 +27,17 @@ const emit = defineEmits<{
 }>();
 
 const providers = ref<VoiceProviderInfo[]>([]);
+const keyState = reactive<Record<string, boolean>>({});
 const loading = ref(false);
 const error = ref("");
+const expandedId = ref<string | null>(null);
+const keyInput = ref("");
+const regionInput = ref("");
+const busyAction = ref<"" | "save" | "delete" | "test">("");
+const formNotice = ref("");
+const formError = ref("");
+
+const cloudAllowed = computed(() => settings.privacy.allowCloudProviders);
 
 const singingProviders = computed(() =>
   providers.value.filter((p) => p.capabilities.includes("singingSynthesis")),
@@ -41,6 +51,14 @@ async function refresh() {
   error.value = "";
   try {
     providers.value = await invoke<VoiceProviderInfo[]>("list_voice_providers");
+    for (const p of providers.value) {
+      if (!p.requiresApiKey) continue;
+      try {
+        keyState[p.id] = await invoke<boolean>("provider_has_api_key", { providerId: p.id });
+      } catch {
+        keyState[p.id] = false;
+      }
+    }
   } catch (e) {
     error.value = String(e);
   } finally {
@@ -48,9 +66,14 @@ async function refresh() {
   }
 }
 
+/** Cloud providers other than ElevenLabs are configured in the inline form. */
+function isInlineConfigurable(provider: VoiceProviderInfo): boolean {
+  return provider.kind === "cloud" && provider.requiresApiKey && provider.id !== "elevenlabs";
+}
+
 function badgeLabel(provider: VoiceProviderInfo): string {
   if (provider.configured && provider.available) return t("providersReady");
-  if (provider.requiresApiKey && !provider.configured) return t("providersNeedsKey");
+  if (provider.requiresApiKey && !keyState[provider.id]) return t("providersNeedsKey");
   return t("providersNeedsSetup");
 }
 
@@ -58,6 +81,90 @@ function openProvider(provider: VoiceProviderInfo) {
   if (provider.id === "elevenlabs") emit("openElevenlabs");
   else if (provider.id === "local-singing") emit("openSinging");
   else if (provider.id === "local-speech") emit("openSpeech");
+}
+
+function toggleForm(provider: VoiceProviderInfo) {
+  if (expandedId.value === provider.id) {
+    expandedId.value = null;
+    return;
+  }
+  expandedId.value = provider.id;
+  keyInput.value = "";
+  formNotice.value = "";
+  formError.value = "";
+  busyAction.value = "";
+  regionInput.value = provider.id === "azure-speech" ? (settings.voiceProviders.azureRegion ?? "") : "";
+}
+
+async function saveRegionIfChanged(provider: VoiceProviderInfo) {
+  if (provider.id !== "azure-speech") return;
+  const normalized = regionInput.value.trim().toLowerCase();
+  const current = (settings.voiceProviders.azureRegion ?? "").trim().toLowerCase();
+  if (normalized === current) return;
+  const draft = cloneSettings(settings);
+  draft.voiceProviders.azureRegion = normalized || null;
+  await persistSettings(draft);
+}
+
+async function saveKey(provider: VoiceProviderInfo) {
+  const key = keyInput.value.trim();
+  if (!key || busyAction.value) return;
+  busyAction.value = "save";
+  formNotice.value = "";
+  formError.value = "";
+  try {
+    await invoke("provider_set_api_key", { providerId: provider.id, apiKey: key });
+    try {
+      await saveRegionIfChanged(provider);
+    } catch (regionError) {
+      formError.value = String(regionError);
+    }
+    keyInput.value = "";
+    keyState[provider.id] = true;
+    if (!formError.value) formNotice.value = t("providersFormSaved");
+    await refresh();
+  } catch (e) {
+    formError.value = String(e);
+  } finally {
+    busyAction.value = "";
+  }
+}
+
+async function removeKey(provider: VoiceProviderInfo) {
+  if (busyAction.value) return;
+  busyAction.value = "delete";
+  formNotice.value = "";
+  formError.value = "";
+  try {
+    await invoke("provider_delete_api_key", { providerId: provider.id });
+    keyState[provider.id] = false;
+    formNotice.value = t("providersFormDeleted");
+    await refresh();
+  } catch (e) {
+    formError.value = String(e);
+  } finally {
+    busyAction.value = "";
+  }
+}
+
+async function testConnection(provider: VoiceProviderInfo) {
+  if (busyAction.value || !cloudAllowed.value) return;
+  busyAction.value = "test";
+  formNotice.value = "";
+  formError.value = "";
+  try {
+    if (provider.id === "azure-speech") {
+      await saveRegionIfChanged(provider);
+    }
+    formNotice.value = await invoke<string>("provider_test_connection", {
+      providerId: provider.id,
+    });
+    await refresh();
+  } catch (e) {
+    formError.value = String(e);
+  } finally {
+    busyAction.value = "";
+  }
 }
 
 onMounted(() => {
@@ -130,35 +237,105 @@ onMounted(() => {
           </div>
           <p class="section-note">{{ t("providersNotSingingHint") }}</p>
           <div class="provider-list">
-            <article v-for="p in ttsProviders" :key="p.id" class="provider-card">
-              <div class="card-icon" :class="p.kind">
-                <M3Icon :name="p.kind === 'cloud' ? 'cloud' : 'cpu'" :size="18" />
-              </div>
-              <div class="card-info">
-                <div class="card-title-row">
-                  <strong>{{ p.name }}</strong>
-                  <span class="chip kind" :class="p.kind">
-                    {{ p.kind === "cloud" ? t("providersCloudBadge") : t("providersLocalBadge") }}
-                  </span>
-                  <span class="chip status" :class="{ ok: p.configured && p.available }">
-                    {{ badgeLabel(p) }}
-                  </span>
+            <div v-for="p in ttsProviders" :key="p.id" class="provider-item">
+              <article class="provider-card">
+                <div class="card-icon" :class="p.kind">
+                  <M3Icon :name="p.kind === 'cloud' ? 'cloud' : 'cpu'" :size="18" />
                 </div>
-                <p class="card-desc">{{ p.statusMessage }}</p>
+                <div class="card-info">
+                  <div class="card-title-row">
+                    <strong>{{ p.name }}</strong>
+                    <span class="chip kind" :class="p.kind">
+                      {{ p.kind === "cloud" ? t("providersCloudBadge") : t("providersLocalBadge") }}
+                    </span>
+                    <span class="chip status" :class="{ ok: p.configured && p.available }">
+                      {{ badgeLabel(p) }}
+                    </span>
+                  </div>
+                  <p class="card-desc">{{ p.statusMessage }}</p>
+                </div>
+                <div class="card-actions">
+                  <template v-if="p.id === 'local-speech'">
+                    <button class="pill-btn ghost" @click="emit('openCatalog')">
+                      {{ t("providersOpenCatalog") }}
+                    </button>
+                    <button class="pill-btn" @click="openProvider(p)">
+                      {{ t("providersOpenSpeech") }}
+                    </button>
+                  </template>
+                  <button
+                    v-else-if="isInlineConfigurable(p)"
+                    class="pill-btn primary"
+                    :aria-expanded="expandedId === p.id"
+                    @click="toggleForm(p)"
+                  >
+                    {{ expandedId === p.id ? t("providersCollapse") : t("providersConfigure") }}
+                  </button>
+                  <button v-else-if="p.id === 'elevenlabs'" class="pill-btn primary" @click="openProvider(p)">
+                    {{ t("providersConfigure") }}
+                  </button>
+                  <button v-else class="pill-btn" @click="emit('openSpeech')">
+                    {{ t("providersOpenSpeech") }}
+                  </button>
+                </div>
+              </article>
+
+              <div v-if="isInlineConfigurable(p) && expandedId === p.id" class="provider-form">
+                <div class="form-row">
+                  <label :for="`key-${p.id}`">{{ t("providersFormKey") }}</label>
+                  <input
+                    :id="`key-${p.id}`"
+                    v-model="keyInput"
+                    type="password"
+                    autocomplete="off"
+                    spellcheck="false"
+                    :placeholder="t('providersFormKeyPlaceholder')"
+                    @keydown.enter="saveKey(p)"
+                  />
+                </div>
+                <div v-if="p.id === 'azure-speech'" class="form-row">
+                  <label :for="`region-${p.id}`">{{ t("providersFormRegion") }}</label>
+                  <input
+                    :id="`region-${p.id}`"
+                    v-model="regionInput"
+                    type="text"
+                    autocomplete="off"
+                    spellcheck="false"
+                    placeholder="westeurope"
+                    @keydown.enter="saveKey(p)"
+                  />
+                </div>
+                <p class="form-hint">
+                  {{ keyState[p.id] ? t("providersFormKeyStored") : t("providersFormNoKey") }}
+                </p>
+                <p v-if="!cloudAllowed" class="form-hint warn">{{ t("providersFormCloudDisabled") }}</p>
+                <div class="form-actions">
+                  <button
+                    class="pill-btn primary sm"
+                    :disabled="busyAction !== '' || !keyInput.trim()"
+                    @click="saveKey(p)"
+                  >
+                    {{ t("providersSaveKey") }}
+                  </button>
+                  <button
+                    class="pill-btn ghost sm"
+                    :disabled="busyAction !== '' || !keyState[p.id]"
+                    @click="removeKey(p)"
+                  >
+                    {{ t("providersDeleteKey") }}
+                  </button>
+                  <button
+                    class="pill-btn sm"
+                    :disabled="busyAction !== '' || !cloudAllowed"
+                    @click="testConnection(p)"
+                  >
+                    {{ t("providersTestConnection") }}
+                  </button>
+                </div>
+                <p v-if="formNotice" class="form-ok" role="status">{{ formNotice }}</p>
+                <p v-if="formError" class="form-err" role="alert">{{ formError }}</p>
               </div>
-              <div class="card-actions">
-                <button v-if="p.id === 'local-speech'" class="pill-btn ghost" @click="emit('openCatalog')">
-                  {{ t("providersOpenCatalog") }}
-                </button>
-                <button
-                  class="pill-btn"
-                  :class="p.id === 'elevenlabs' ? 'primary' : ''"
-                  @click="openProvider(p)"
-                >
-                  {{ p.id === "elevenlabs" ? t("providersConfigure") : t("providersOpenSpeech") }}
-                </button>
-              </div>
-            </article>
+            </div>
           </div>
         </section>
 
@@ -286,6 +463,12 @@ h3 {
   gap: 8px;
 }
 
+.provider-item {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
 .provider-card {
   display: flex;
   align-items: center;
@@ -338,6 +521,77 @@ h3 {
   margin: 4px 0 0;
   font-size: 12px;
   color: var(--m3-text-muted);
+}
+
+.provider-form {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0 4px 4px;
+  padding: 12px 14px;
+  border: 1px solid color-mix(in srgb, var(--accent) 24%, var(--m3-outline-variant));
+  border-radius: 14px;
+  background: var(--m3-surface-control);
+}
+
+.form-row {
+  display: grid;
+  grid-template-columns: 130px 1fr;
+  align-items: center;
+  gap: 10px;
+}
+
+.form-row label {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--m3-text-muted);
+}
+
+.form-row input {
+  height: 32px;
+  padding: 0 12px;
+  font: inherit;
+  font-size: 12.5px;
+  color: var(--text);
+  background: var(--m3-surface-recessed);
+  border: 1px solid var(--m3-outline-variant);
+  border-radius: 10px;
+  outline: none;
+}
+
+.form-row input:focus {
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--m3-outline-variant));
+}
+
+.form-hint {
+  margin: 0;
+  font-size: 11.5px;
+  color: var(--m3-text-subtle);
+}
+
+.form-hint.warn {
+  color: #e6b45a;
+}
+
+.form-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 2px;
+}
+
+.form-ok,
+.form-err {
+  margin: 0;
+  font-size: 12px;
+}
+
+.form-ok {
+  color: #66d99a;
+}
+
+.form-err {
+  color: #f5b5b5;
 }
 
 .chip {

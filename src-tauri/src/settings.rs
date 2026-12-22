@@ -188,6 +188,15 @@ impl Default for PrivacySettings {
 
 pub const MAX_RECENT: usize = 10;
 
+/// Non-secret configuration for cloud voice providers. API keys live in the OS
+/// credential vault, never in settings.json.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
+#[serde(rename_all = "camelCase", default)]
+pub struct VoiceProviderSettings {
+    /// Azure AI Speech region, e.g. "westeurope". Required for Azure connection checks.
+    pub azure_region: Option<String>,
+}
+
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Settings {
@@ -202,6 +211,7 @@ pub struct Settings {
     pub privacy: PrivacySettings,
     pub shortcuts: BTreeMap<String, String>,
     pub recent_projects: Vec<String>,
+    pub voice_providers: VoiceProviderSettings,
 }
 
 impl Default for Settings {
@@ -218,6 +228,7 @@ impl Default for Settings {
             privacy: PrivacySettings::default(),
             shortcuts: BTreeMap::new(),
             recent_projects: Vec::new(),
+            voice_providers: VoiceProviderSettings::default(),
         }
     }
 }
@@ -360,6 +371,7 @@ impl Settings {
             privacy: self.privacy,
             shortcuts,
             recent_projects,
+            voice_providers: self.voice_providers,
         })
     }
 }
